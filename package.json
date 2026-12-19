@@ -1,0 +1,17 @@
+{
+  "name": "nodara",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Nodara — a private, offline-first knowledge workspace.",
+  "author": "TK NiRMAL",
+  "scripts": {
+    "dev": "pnpm --filter @nodara/client tauri dev",
+    "build": "pnpm --filter @nodara/client tauri build",
+    "test": "pnpm --filter @nodara/client test",
+    "typecheck": "pnpm --filter @nodara/client typecheck",
+    "brand": "node scripts/build-brand.mjs"
+  },
+  "devDependencies": {
+    "sharp": "^0.35.6"
+  }
+}
