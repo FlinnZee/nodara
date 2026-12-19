@@ -34,7 +34,7 @@ export function Unlock() {
   };
 
   return (
-    <GateFrame>
+    <GateFrame step={recovering ? 'recover' : 'unlock'}>
       <h1>{recovering ? 'Recover your vault' : 'Unlock your vault'}</h1>
       <p className="lead">
         {recovering

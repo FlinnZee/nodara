@@ -7,6 +7,7 @@ import {
   House,
   Inbox,
   Lock,
+  Orbit,
   Pencil,
   Plus,
   Search,
@@ -18,11 +19,14 @@ import {
 import { useMemo, useState, type ReactNode } from 'react';
 import { Mark } from '../components/Mark';
 import { backend } from '../lib/backend';
+import { hueClass, hueFor, type Hue } from '../lib/colour';
 import type { Folder, NoteFilter, View } from '../lib/types';
 import { liveNotes, useStore } from './store';
 
 const ICON = { size: 16, strokeWidth: 1.5 } as const;
 const MAX_TAGS = 10;
+
+const ico = (hue: Hue, icon: ReactNode) => <span className={`nav-ico ${hueClass(hue)}`}>{icon}</span>;
 
 function sameView(a: View, b: View): boolean {
   if (a.kind !== b.kind) return false;
@@ -136,7 +140,7 @@ export function Sidebar() {
               style={{ paddingLeft: 10 + depth * 14 }}
               aria-current={sameView(view, notesView({ type: 'folder', id: folder.id })) ? 'page' : undefined}
             >
-              <FolderIcon {...ICON} />
+              {ico(hueFor(folder.id), <FolderIcon {...ICON} />)}
               <button
                 type="button"
                 className="label"
@@ -186,7 +190,9 @@ export function Sidebar() {
   return (
     <aside className="sidebar">
       <div className="brand">
-        <Mark size={26} />
+        <span className="brand-tile">
+          <Mark size={24} />
+        </span>
         <span className="brand-name">Nodara</span>
         <span className="brand-scope">Personal vault</span>
       </div>
@@ -215,16 +221,17 @@ export function Sidebar() {
       </div>
 
       <nav className="nav scroll" aria-label="Workspace">
-        {row({ kind: 'home' }, <House {...ICON} />, 'Home')}
+        {row({ kind: 'home' }, ico('accent', <House {...ICON} />), 'Home')}
         {row(
           notesView({ type: 'inbox' }),
-          <Inbox {...ICON} />,
+          ico('amber', <Inbox {...ICON} />),
           'Inbox',
-          inboxCount > 0 && <span className="count num">{inboxCount}</span>,
+          inboxCount > 0 && <span className="chip hue-amber num">{inboxCount}</span>,
         )}
-        {row(notesView({ type: 'all' }), <FileText {...ICON} />, 'All notes')}
-        {row(notesView({ type: 'favorites' }), <Star {...ICON} />, 'Favorites')}
-        {row(notesView({ type: 'daily' }), <CalendarDays {...ICON} />, 'Daily notes')}
+        {row(notesView({ type: 'all' }), ico('blue', <FileText {...ICON} />), 'All notes')}
+        {row(notesView({ type: 'favorites' }), ico('orange', <Star {...ICON} />), 'Favorites')}
+        {row(notesView({ type: 'daily' }), ico('green', <CalendarDays {...ICON} />), 'Daily notes')}
+        {row({ kind: 'graph' }, ico('violet', <Orbit {...ICON} />), 'Graph')}
 
         <div className="nav-group">
           <span>Folders</span>
@@ -250,15 +257,15 @@ export function Sidebar() {
               <span>Tags</span>
             </div>
             {tags.map(([tag]) => (
-              <div key={tag}>{row(notesView({ type: 'tag', tag }), <Hash {...ICON} />, tag)}</div>
+              <div key={tag}>{row(notesView({ type: 'tag', tag }), ico(hueFor(tag), <Hash {...ICON} />), tag)}</div>
             ))}
           </>
         )}
       </nav>
 
       <div className="sidebar-foot">
-        {row(notesView({ type: 'trash' }), <Trash2 {...ICON} />, 'Trash')}
-        {row({ kind: 'settings', tab: 'appearance' }, <SettingsIcon {...ICON} />, 'Settings')}
+        {row(notesView({ type: 'trash' }), ico('red', <Trash2 {...ICON} />), 'Trash')}
+        {row({ kind: 'settings', tab: 'appearance' }, ico('slate', <SettingsIcon {...ICON} />), 'Settings')}
         <div className="vault-row">
           <div>
             <strong>Encrypted</strong>

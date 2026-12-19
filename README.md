@@ -10,13 +10,17 @@ This repository holds the first Windows release.
 
 - Encrypted local vault: password setup, unlock, lock, password change, and a one-time recovery key.
 - Notes with a rich-text editor and a Markdown source view of the same document.
-- `[[Wiki links]]` between notes, backlinks, unresolved links, and a link lattice on Home and beside each note.
+- `[[Wiki links]]` between notes, backlinks and unresolved links.
+- Graph (Ctrl G): the vault's links drawn four ways. Galaxy (3D, turns and zooms), Network (flat),
+  Radial (rings around one note) and Mind map (branches from one note). Colour by folder or tag.
 - Folders (nested), tags, favorites, inbox, daily notes, trash with restore and permanent delete.
 - Quick capture inside the app (Ctrl Shift N) and from any Windows app through a global shortcut
   (Ctrl Alt Space by default, changeable in Settings).
 - Local search with `tag:`, `folder:`, `is:favorite`, `is:inbox`, `modified:7d` filters and quoted phrases (Ctrl K).
 - Export to a Markdown folder or one JSON file; import of Markdown and plain-text files.
-- Light, dark and system themes; comfortable and compact density; three editor widths.
+- Light, dark and system themes on tinted palettes, five accent colours, comfortable and compact
+  density, three editor widths. Motion throughout, switched off when Windows asks for reduced motion.
+- A welcome tour after vault setup, replayable from Settings, About.
 
 ## What is not built yet
 
@@ -36,7 +40,7 @@ pnpm --filter @nodara/client tauri build
 Output:
 
 - `apps/client/src-tauri/target/release/nodara.exe`
-- `apps/client/src-tauri/target/release/bundle/nsis/Nodara_0.1.0_x64-setup.exe`
+- `apps/client/src-tauri/target/release/bundle/nsis/Nodara_0.2.0_x64-setup.exe`
 
 ## Develop and test
 

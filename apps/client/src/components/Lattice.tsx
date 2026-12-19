@@ -1,6 +1,6 @@
 import { useMemo, useState, type KeyboardEvent } from 'react';
 import { degree, neighbours, type LinkGraph } from '../lib/graph';
-import { displayTitle, plural } from '../lib/text';
+import { displayTitle } from '../lib/text';
 import type { Note } from '../lib/types';
 
 const WIDTH = 320;
@@ -108,11 +108,9 @@ interface LatticeProps {
   /** The note at the centre. Defaults to the most connected one. */
   focusId?: string;
   onOpen(id: string): void;
-  /** Lists the drawn notes under the figure. */
-  showList?: boolean;
 }
 
-export function Lattice({ notes, graph, focusId, onOpen, showList = false }: LatticeProps) {
+export function Lattice({ notes, graph, focusId, onOpen }: LatticeProps) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const hub = useMemo(
     () => (focusId ? (notes.find((note) => note.id === focusId) ?? null) : pickHub(notes, graph)),
@@ -134,10 +132,8 @@ export function Lattice({ notes, graph, focusId, onOpen, showList = false }: Lat
       onOpen(id);
     }
   };
-  const listed = [...drawn.nodes].reverse();
 
   return (
-    <>
       <svg
         className="lattice-figure"
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
@@ -171,28 +167,5 @@ export function Lattice({ notes, graph, focusId, onOpen, showList = false }: Lat
           </g>
         ))}
       </svg>
-      {showList && (
-        <ul className="lattice-list">
-          {listed.slice(0, 5).map((node) => (
-            <li key={node.note.id}>
-              <button
-                type="button"
-                className={activeId === node.note.id ? 'is-active' : undefined}
-                onClick={() => onOpen(node.note.id)}
-                onMouseEnter={() => setActiveId(node.note.id)}
-                onMouseLeave={() => setActiveId(null)}
-              >
-                <span className={`dot is-${node.ring}`} />
-                <span className="name">{displayTitle(node.note)}</span>
-                <span className="links num">{plural(degree(graph, node.note.id), 'link')}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {showList && listed.length + drawn.hidden > 5 && (
-        <p className="lattice-caption num">{plural(listed.length + drawn.hidden - 5, 'more linked note')} in this cluster.</p>
-      )}
-    </>
   );
 }

@@ -12,11 +12,11 @@ apps/client
     commands.rs   The command surface exposed to the interface
     lib.rs        Application setup, plugins, global shortcut
   src
-    lib/          Pure logic: text, Markdown, search, link graph, backend bridge
+    lib/          Pure logic: text, Markdown, search, link graph, colour, backend bridge
     app/          Store, shell, sidebar
-    features/     vault, home, notes, search, capture, settings
-    components/   Mark (logo), Lattice (link figure)
-    styles/       Design tokens and all interface styles
+    features/     vault, tour, home, notes, graph, search, capture, settings
+    components/   Mark (logo), Lattice (link figure), CountUp
+    styles/       tokens.css (palettes), app.css, home.css, graph.css, gate.css
 ```
 
 ## Data flow
@@ -49,6 +49,13 @@ shortcut). Interface preferences such as theme and density are kept in the WebVi
 
 ## Interface
 
-Plain CSS with design tokens in `src/styles/app.css`; no component framework. Fonts (Geist, Geist
+Plain CSS with design tokens in `src/styles/tokens.css`; no component framework. Each theme is a
+tinted palette with a two-colour accent (five to choose from) and eight category hues; tags and
+folders get a stable hue from a hash of their name or id.
+
+The Graph has two renderers. Galaxy and Network share one canvas: a small force simulation in three
+dimensions, projected with or without perspective, so switching between them is one continuous move.
+Radial and Mind map are SVG trees grown breadth-first from the centre note. Maps show at most the 400
+most linked notes and say so when notes are left out. Fonts (Geist, Geist
 Mono) are bundled, so the application makes no network requests. The content security policy allows
 only the application's own origin and Tauri's IPC.

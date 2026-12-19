@@ -14,9 +14,11 @@ interface MarkProps {
   size?: number;
   className?: string;
   title?: string;
+  /** Adds a slow pulse through the nodes, for large decorative uses. */
+  alive?: boolean;
 }
 
-export function Mark({ size = 24, className, title }: MarkProps) {
+export function Mark({ size = 24, className, title, alive }: MarkProps) {
   const geometry = size <= 40 ? SMALL : FULL;
   const inner = AXES.map((angle) => point(geometry.inner, angle));
   const outer = AXES.map((angle) => point(geometry.outer, angle));
@@ -28,7 +30,7 @@ export function Mark({ size = 24, className, title }: MarkProps) {
 
   return (
     <svg
-      className={className}
+      className={[className, alive && 'mark-alive'].filter(Boolean).join(' ') || undefined}
       width={size}
       height={size}
       viewBox="0 0 512 512"
@@ -36,14 +38,20 @@ export function Mark({ size = 24, className, title }: MarkProps) {
       aria-label={title}
       aria-hidden={title ? undefined : true}
     >
+      {alive && (
+        <>
+          <circle className="mark-halo" cx="256" cy="256" r={geometry.inner} />
+          <circle className="mark-halo is-late" cx="256" cy="256" r={geometry.inner} />
+        </>
+      )}
       <path d={edges} fill="none" stroke="var(--mark-edge)" strokeWidth={geometry.stroke} strokeLinecap="round" />
-      {outer.map(([x, y]) => (
-        <circle key={`o${x}${y}`} cx={x} cy={y} r={geometry.outerNode} fill="var(--mark-outer)" />
+      {outer.map(([x, y], i) => (
+        <circle key={`o${i}`} className="mark-node" style={{ ['--i' as string]: i + 6 }} cx={x} cy={y} r={geometry.outerNode} fill="var(--mark-outer)" />
       ))}
-      {inner.map(([x, y]) => (
-        <circle key={`i${x}${y}`} cx={x} cy={y} r={geometry.innerNode} fill="var(--mark-inner)" />
+      {inner.map(([x, y], i) => (
+        <circle key={`i${i}`} className="mark-node" style={{ ['--i' as string]: i }} cx={x} cy={y} r={geometry.innerNode} fill="var(--mark-inner)" />
       ))}
-      <circle cx="256" cy="256" r={geometry.center} fill="var(--mark-center)" />
+      <circle className="mark-node" cx="256" cy="256" r={geometry.center} fill="var(--mark-center)" />
     </svg>
   );
 }

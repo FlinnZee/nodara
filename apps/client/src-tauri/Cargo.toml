@@ -1,6 +1,6 @@
 [package]
 name = "nodara"
-version = "0.1.0"
+version = "0.2.0"
 description = "Nodara — a private, offline-first knowledge workspace."
 authors = ["TK NiRMAL"]
 edition = "2021"

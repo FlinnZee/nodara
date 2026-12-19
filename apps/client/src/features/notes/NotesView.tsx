@@ -4,6 +4,7 @@ import { liveNotes, useStore, type SortOrder } from '../../app/store';
 import { Lattice } from '../../components/Lattice';
 import { Mark } from '../../components/Mark';
 import { backend } from '../../lib/backend';
+import { hueClass, hueFor } from '../../lib/colour';
 import { buildGraph, type LinkGraph } from '../../lib/graph';
 import { displayTitle, formatCount, formatDateTime, formatWhen, plural, snippet, wordCount } from '../../lib/text';
 import type { EditorWidth, Folder, Note, NoteFilter } from '../../lib/types';
@@ -133,11 +134,12 @@ export function NotesView({ filter }: { filter: NoteFilter }) {
           )}
         </header>
         <div className="list-body scroll">
-          {listed.map((note) => (
+          {listed.map((note, index) => (
             <button
               key={note.id}
               type="button"
               className="note-row"
+              style={{ ['--i' as string]: index }}
               aria-current={note.id === selectedId ? 'true' : undefined}
               onClick={() => select(note.id)}
             >
@@ -235,7 +237,7 @@ function EditorPane({ note, folders, live }: PaneProps) {
       />
       <div className="tag-row">
         {note.tags.map((tag) => (
-          <span key={tag} className="tag">
+          <span key={tag} className={`tag ${hueClass(hueFor(tag))}`}>
             {tag}
             {!trashed && (
               <button
@@ -355,7 +357,7 @@ function EditorPane({ note, folders, live }: PaneProps) {
         <span className="num">{plural(words, 'word')}</span>
         <span className="num">{plural(note.text.length, 'character')}</span>
         {!trashed && (
-          <span className={`state${saveState === 'error' ? ' is-error' : ''}`} role="status">
+          <span className={`state${saveState === 'error' ? ' is-error' : saveState === 'saving' ? ' is-saving' : ''}`} role="status">
             {saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Not saved. Retrying…' : 'Saved and encrypted'}
           </span>
         )}
@@ -432,6 +434,14 @@ function Inspector({ note, graph, live, folders }: PaneProps) {
         <section>
           <h2>Around this note</h2>
           <Lattice notes={live} graph={graph} focusId={note.id} onOpen={openNote} />
+          <button
+            type="button"
+            className="btn btn-quiet"
+            style={{ width: '100%', marginTop: 8 }}
+            onClick={() => useStore.getState().go({ kind: 'graph', focusId: note.id })}
+          >
+            Open in graph
+          </button>
         </section>
       )}
     </aside>

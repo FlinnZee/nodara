@@ -70,8 +70,11 @@ export type SettingsTab = 'appearance' | 'capture' | 'security' | 'data' | 'abou
 export type View =
   | { kind: 'home' }
   | { kind: 'notes'; filter: NoteFilter }
+  | { kind: 'graph'; focusId?: string }
   | { kind: 'settings'; tab: SettingsTab };
 
 export type Theme = 'system' | 'light' | 'dark';
+export type Accent = 'iris' | 'ocean' | 'emerald' | 'sunset' | 'rose';
+export type GraphMode = 'network' | 'galaxy' | 'radial' | 'mindmap';
 export type Density = 'comfortable' | 'compact';
 export type EditorWidth = 'narrow' | 'medium' | 'wide';

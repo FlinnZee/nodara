@@ -2,10 +2,12 @@ import { create } from 'zustand';
 import { backend } from '../lib/backend';
 import { dayKey, docFromText, emptyDoc, longDate, newId, plainText } from '../lib/text';
 import type {
+  Accent,
   Density,
   EditorWidth,
   Folder,
   FolderPayload,
+  GraphMode,
   Note,
   NotePayload,
   RawRecord,
@@ -19,10 +21,12 @@ type SaveState = 'saved' | 'saving' | 'error';
 
 export interface Prefs {
   theme: Theme;
+  accent: Accent;
   density: Density;
   editorWidth: EditorWidth;
   inspector: boolean;
   sort: SortOrder;
+  graphMode: GraphMode;
 }
 
 interface Toast {
@@ -39,6 +43,7 @@ interface State {
   selectedId: string | null;
   captureOpen: boolean;
   searchOpen: boolean;
+  tourOpen: boolean;
   saveState: SaveState;
   toast: Toast | null;
   prefs: Prefs;
@@ -64,6 +69,7 @@ interface State {
   setPref<K extends keyof Prefs>(key: K, value: Prefs[K]): void;
   setCaptureOpen(open: boolean): void;
   setSearchOpen(open: boolean): void;
+  setTourOpen(open: boolean): void;
   showToast(toast: Toast | null): void;
 }
 
@@ -83,10 +89,12 @@ function readPref<T extends string>(key: string, allowed: readonly T[], fallback
 function loadPrefs(): Prefs {
   return {
     theme: readPref('theme', ['system', 'light', 'dark'], 'system'),
+    accent: readPref('accent', ['iris', 'ocean', 'emerald', 'sunset', 'rose'], 'iris'),
     density: readPref('density', ['comfortable', 'compact'], 'comfortable'),
     editorWidth: readPref('editorWidth', ['narrow', 'medium', 'wide'], 'medium'),
     inspector: readPref('inspector', ['true', 'false'], 'false') === 'true',
     sort: readPref('sort', ['updated', 'created', 'title'], 'updated'),
+    graphMode: readPref('graphMode', ['network', 'galaxy', 'radial', 'mindmap'], 'galaxy'),
   };
 }
 
@@ -97,6 +105,7 @@ function applyAppearance(prefs: Prefs): void {
   const root = document.documentElement;
   root.dataset.theme = dark ? 'dark' : 'light';
   root.dataset.density = prefs.density;
+  root.dataset.accent = prefs.accent;
 }
 
 function toPayload(note: Note): NotePayload {
@@ -186,6 +195,7 @@ export const useStore = create<State>((set, get) => {
     selectedId: null,
     captureOpen: false,
     searchOpen: false,
+    tourOpen: false,
     saveState: 'saved',
     toast: null,
     prefs: loadPrefs(),
@@ -369,6 +379,16 @@ export const useStore = create<State>((set, get) => {
 
     setSearchOpen(open) {
       set({ searchOpen: open, captureOpen: open ? false : get().captureOpen });
+    },
+
+    setTourOpen(open) {
+      set({ tourOpen: open });
+      if (open) return;
+      try {
+        localStorage.setItem('nodara.tour', 'seen');
+      } catch {
+        // The tour can still be replayed from Settings.
+      }
     },
 
     showToast(toast) {

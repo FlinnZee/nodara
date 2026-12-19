@@ -1,6 +1,6 @@
 # Limitations of this release
 
-Version 0.1.0, Windows only.
+Version 0.2.0, Windows only.
 
 ## Not built
 
@@ -20,9 +20,12 @@ Version 0.1.0, Windows only.
 - Import reads Markdown and plain text only, up to 5 MB per file. Images referenced by imported
   Markdown are not brought in.
 - The minimum window size is 980 by 640.
+- Graph maps cannot be reached note by note from the keyboard in Galaxy and Network views; Radial and
+  Mind map can. Maps draw the 400 most linked notes at most.
+- The password meter in setup is a rough guide from length and variety, not a measured strength.
 
 ## Verified
 
 - Rust unit tests: 19 passing (cryptography, database, vault, export path safety).
-- Interface unit tests: 19 passing (text, Markdown round trip, link graph, search).
+- Interface unit tests: 24 passing (text, Markdown round trip, link graph, search, graph data, hues).
 - The interface was reviewed in a browser against sample notes in light and dark themes.

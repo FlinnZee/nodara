@@ -4,7 +4,7 @@ import { Mark } from '../../components/Mark';
 import { backend } from '../../lib/backend';
 import { noteToMarkdownFile, parseMarkdownFile, safeFileName, toMarkdown } from '../../lib/markdown';
 import { displayTitle, plural } from '../../lib/text';
-import type { Density, EditorWidth, Folder, SettingsTab, ShortcutStatus, Theme } from '../../lib/types';
+import type { Accent, Density, EditorWidth, Folder, SettingsTab, ShortcutStatus, Theme } from '../../lib/types';
 
 const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'appearance', label: 'Appearance' },
@@ -53,6 +53,15 @@ function Choice<T extends string>({ label, value, options, onChange }: ChoicePro
   );
 }
 
+/** Swatch colours are fixed so each choice shows its own palette, whichever one is active. */
+const ACCENTS: { id: Accent; label: string; from: string; to: string }[] = [
+  { id: 'iris', label: 'Iris', from: '#6a5cf2', to: '#22b4e4' },
+  { id: 'ocean', label: 'Ocean', from: '#2b78e4', to: '#1fc4b0' },
+  { id: 'emerald', label: 'Emerald', from: '#12956b', to: '#8fc92c' },
+  { id: 'sunset', label: 'Sunset', from: '#e2552a', to: '#f5ad24' },
+  { id: 'rose', label: 'Rose', from: '#e23c80', to: '#8c6cf5' },
+];
+
 function Appearance() {
   const prefs = useStore((state) => state.prefs);
   const setPref = useStore((state) => state.setPref);
@@ -69,6 +78,22 @@ function Appearance() {
             { value: 'dark', label: 'Dark' },
           ]}
         />
+      </Section>
+      <Section title="Accent" description="The colour of buttons, links between notes, highlights and the Graph. It works in both themes.">
+        <div className="swatches" role="group" aria-label="Accent colour">
+          {ACCENTS.map((accent) => (
+            <button
+              key={accent.id}
+              type="button"
+              className="swatch"
+              aria-pressed={prefs.accent === accent.id}
+              onClick={() => setPref('accent', accent.id)}
+            >
+              <i style={{ ['--a' as string]: accent.from, ['--b' as string]: accent.to }} />
+              {accent.label}
+            </button>
+          ))}
+        </div>
       </Section>
       <Section title="Density" description="Compact fits more notes and folders on screen.">
         <Choice<Density>
@@ -435,6 +460,9 @@ function About() {
           <p className="muted">
             Created and developed by <strong style={{ color: 'var(--text)' }}>TK NiRMAL</strong>.
           </p>
+          <button type="button" className="btn" style={{ marginTop: 12 }} onClick={() => useStore.getState().setTourOpen(true)}>
+            Replay the welcome tour
+          </button>
         </div>
       </Section>
       <Section title="Open-source software" description="Nodara is built with these projects. Each keeps its own license.">
