@@ -13,12 +13,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::ipc::{InvokeBody, Request, Response};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
 use crate::crypto::KdfParams;
 use crate::database::Table;
 use crate::error::{Error, Result};
+use crate::print;
 use crate::vault::{Record, Vault, Version};
 
 const SHORTCUT_SETTING: &str = "capture.shortcut";
@@ -40,7 +41,7 @@ impl AppState {
         Self { vault: Mutex::new(vault), shortcut: Mutex::new(ShortcutStatus::default()) }
     }
 
-    fn vault(&self) -> MutexGuard<'_, Vault> {
+    pub fn vault(&self) -> MutexGuard<'_, Vault> {
         self.vault.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -68,6 +69,8 @@ pub struct VaultState {
 pub struct Workspace {
     documents: Vec<Record>,
     folders: Vec<Record>,
+    books: Vec<Record>,
+    entries: Vec<Record>,
     damaged: Vec<String>,
 }
 
@@ -77,6 +80,17 @@ pub struct SavedMeta {
     revision: i64,
     created_at: i64,
     updated_at: i64,
+}
+
+/// What to delete for good, by kind.
+#[derive(Deserialize)]
+pub struct Purge {
+    #[serde(default)]
+    documents: Vec<String>,
+    #[serde(default)]
+    books: Vec<String>,
+    #[serde(default)]
+    entries: Vec<String>,
 }
 
 /// One file of an export: either text, or an image taken from the vault by id.
@@ -114,6 +128,8 @@ fn table(kind: &str) -> Result<Table> {
     match kind {
         "document" => Ok(Table::Documents),
         "folder" => Ok(Table::Folders),
+        "book" => Ok(Table::Books),
+        "entry" => Ok(Table::BookEntries),
         _ => Err(Error::Invalid("Unknown record kind.".into())),
     }
 }
@@ -161,10 +177,19 @@ pub fn vault_lock(state: State<'_, AppState>) {
 #[tauri::command(async)]
 pub fn workspace_load(state: State<'_, AppState>) -> Result<Workspace> {
     let vault = state.vault();
-    let (documents, mut damaged) = vault.load(Table::Documents)?;
-    let (folders, damaged_folders) = vault.load(Table::Folders)?;
-    damaged.extend(damaged_folders);
-    Ok(Workspace { documents, folders, damaged })
+    let mut damaged = Vec::new();
+    let mut load = |table| -> Result<Vec<Record>> {
+        let (records, broken) = vault.load(table)?;
+        damaged.extend(broken);
+        Ok(records)
+    };
+    Ok(Workspace {
+        documents: load(Table::Documents)?,
+        folders: load(Table::Folders)?,
+        books: load(Table::Books)?,
+        entries: load(Table::BookEntries)?,
+        damaged,
+    })
 }
 
 #[tauri::command(async)]
@@ -180,20 +205,24 @@ pub fn record_save(
 }
 
 #[tauri::command(async)]
-pub fn document_trash(state: State<'_, AppState>, id: String) -> Result<i64> {
+pub fn record_trash(state: State<'_, AppState>, kind: String, id: String) -> Result<i64> {
     let deleted_at = now_ms();
-    state.vault().set_deleted(Table::Documents, &id, Some(deleted_at))?;
+    state.vault().set_deleted(table(&kind)?, &id, Some(deleted_at))?;
     Ok(deleted_at)
 }
 
 #[tauri::command(async)]
-pub fn document_restore(state: State<'_, AppState>, id: String) -> Result<()> {
-    state.vault().set_deleted(Table::Documents, &id, None)
+pub fn record_restore(state: State<'_, AppState>, kind: String, id: String) -> Result<()> {
+    state.vault().set_deleted(table(&kind)?, &id, None)
 }
 
 #[tauri::command(async)]
-pub fn documents_purge(state: State<'_, AppState>, ids: Vec<String>) -> Result<()> {
-    state.vault().purge_documents(&ids, now_ms())
+pub fn records_purge(state: State<'_, AppState>, records: Purge) -> Result<()> {
+    let kinds =
+        [(Table::Documents, &records.documents), (Table::BookEntries, &records.entries), (Table::Books, &records.books)];
+    let going: Vec<(Table, &str)> =
+        kinds.iter().flat_map(|(table, ids)| ids.iter().map(|id| (*table, id.as_str()))).collect();
+    state.vault().purge(&going, now_ms())
 }
 
 #[tauri::command(async)]
@@ -334,6 +363,32 @@ pub fn import_read(paths: Vec<String>) -> ImportResult {
 pub fn text_file_save(path: String, content: String) -> Result<()> {
     fs::write(path, content)?;
     Ok(())
+}
+
+/// Saves a finished book to a path the user picked. The raw body holds the length of the path
+/// as four bytes, lowest first, then the path and the file's contents.
+#[tauri::command(async)]
+pub fn book_file_save(state: State<'_, AppState>, request: Request<'_>) -> Result<()> {
+    if !state.vault().is_unlocked() {
+        return Err(Error::Locked);
+    }
+    let incomplete = || Error::Invalid("Incomplete file.".into());
+    let InvokeBody::Raw(body) = request.body() else {
+        return Err(incomplete());
+    };
+    let (length, rest) = body.split_first_chunk::<4>().ok_or_else(incomplete)?;
+    let (path, contents) = rest.split_at_checked(u32::from_le_bytes(*length) as usize).ok_or_else(incomplete)?;
+    fs::write(std::str::from_utf8(path).map_err(|_| incomplete())?, contents)?;
+    Ok(())
+}
+
+/// Prints the pages laid out in the window and returns the PDF.
+#[tauri::command(async)]
+pub fn book_pdf(window: WebviewWindow, state: State<'_, AppState>) -> Result<Response> {
+    if !state.vault().is_unlocked() {
+        return Err(Error::Locked);
+    }
+    Ok(Response::new(print::print_to_pdf(&window)?))
 }
 
 pub fn show_main_window(app: &AppHandle) {

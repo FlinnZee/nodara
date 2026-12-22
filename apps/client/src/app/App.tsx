@@ -1,4 +1,6 @@
 import { useEffect } from 'react';
+import { BooksView } from '../features/books/BooksView';
+import { BookView } from '../features/books/BookView';
 import { Calendar } from '../features/calendar/Calendar';
 import { QuickCapture } from '../features/capture/QuickCapture';
 import { GraphView } from '../features/graph/GraphView';
@@ -8,8 +10,11 @@ import { SearchPalette } from '../features/search/SearchPalette';
 import { Settings } from '../features/settings/Settings';
 import { Tasks } from '../features/tasks/Tasks';
 import { Tour } from '../features/tour/Tour';
+import { KeysPanel } from '../features/typing/Keys';
+import { Installing } from '../features/updates/Updates';
 import { Setup } from '../features/vault/Setup';
 import { Unlock } from '../features/vault/Unlock';
+import { listenForTyping } from '../lib/typing';
 import type { View } from '../lib/types';
 import { newNoteHere } from './commands';
 import { Sidebar } from './Sidebar';
@@ -22,6 +27,7 @@ const PLACES: Record<string, View> = {
   '3': { kind: 'tasks' },
   '4': { kind: 'calendar' },
   '5': { kind: 'graph' },
+  '6': { kind: 'books' },
   ',': { kind: 'settings', tab: 'appearance' },
 };
 
@@ -71,16 +77,33 @@ function useAutoLock() {
     let last = Date.now();
     const seen = () => (last = Date.now());
     const events = ['pointermove', 'pointerdown', 'keydown', 'wheel'] as const;
-    for (const name of events) window.addEventListener(name, seen, { passive: true });
+    // Seen on the way in, because Sinhala typing keeps its keys from going any further.
+    const options = { passive: true, capture: true };
+    for (const name of events) window.addEventListener(name, seen, options);
     // Checking the clock, instead of one long timer, still locks after the computer has slept.
     const timer = setInterval(() => {
       if (Date.now() - last >= Number(autoLock) * 60_000) report(useStore.getState().lock(true));
     }, 5000);
     return () => {
       clearInterval(timer);
-      for (const name of events) window.removeEventListener(name, seen);
+      for (const name of events) window.removeEventListener(name, seen, options);
     };
   }, [autoLock]);
+}
+
+/** Ctrl Space changes between English and the way of typing Sinhala used last. */
+function useSinhalaTyping() {
+  useEffect(
+    () =>
+      listenForTyping(
+        () => useStore.getState().prefs,
+        () => {
+          const { prefs, setTyping } = useStore.getState();
+          setTyping(prefs.typing === 'english' ? prefs.sinhala : 'english');
+        },
+      ),
+    [],
+  );
 }
 
 function Workspace() {
@@ -90,10 +113,12 @@ function Workspace() {
   const tourOpen = useStore((state) => state.tourOpen);
   const focused = useStore((state) => state.focused);
   const covered = useStore(isCovered);
+  const keysOpen = useStore((state) => state.keysOpen);
   const toast = useStore((state) => state.toast);
   const { openNote, showToast } = useStore.getState();
   useGlobalShortcuts();
   useAutoLock();
+  useSinhalaTyping();
 
   return (
     <div className={`shell${focused ? ' is-focused' : ''}`}>
@@ -105,8 +130,11 @@ function Workspace() {
         {view.kind === 'tasks' && <Tasks />}
         {view.kind === 'calendar' && <Calendar initialDay={view.day} />}
         {view.kind === 'graph' && <GraphView focusId={view.focusId} />}
+        {view.kind === 'books' && <BooksView adding={view.adding} />}
+        {view.kind === 'book' && <BookView key={view.id} id={view.id} tab={view.tab} />}
         {view.kind === 'settings' && <Settings tab={view.tab} />}
       </main>
+      {keysOpen && <KeysPanel />}
       {searchOpen && <SearchPalette />}
       {captureOpen && <QuickCapture />}
       {tourOpen && <Tour />}
@@ -137,8 +165,12 @@ function Workspace() {
 
 export function App() {
   const phase = useStore((state) => state.phase);
-  if (phase === 'setup') return <Setup />;
-  if (phase === 'locked') return <Unlock />;
-  if (phase === 'ready') return <Workspace />;
-  return null;
+  return (
+    <>
+      {phase === 'setup' && <Setup />}
+      {phase === 'locked' && <Unlock />}
+      {phase === 'ready' && <Workspace />}
+      <Installing />
+    </>
+  );
 }

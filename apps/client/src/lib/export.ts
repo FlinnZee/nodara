@@ -1,5 +1,6 @@
 import { backend } from './backend';
-import { imagesIn } from './images';
+import type { Entry } from './book/model';
+import { imageId, imagesIn } from './images';
 import { noteToMarkdownFile, safeFileName, toMarkdown } from './markdown';
 import { displayTitle } from './text';
 import type { ExportFile, Folder, Note } from './types';
@@ -15,13 +16,14 @@ const EXTENSION: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/gif': 'gif',
   'image/webp': 'webp',
+  'application/pdf': 'pdf',
 };
 
-/** Names a file for every image the notes use. */
-export async function imageFiles(notes: Note[]): Promise<ExportImages> {
+/** Names a file for every image the notes use, and for every picture and file kept in a book. */
+export async function imageFiles(notes: Note[], entries: Entry[] = []): Promise<ExportImages> {
   const names = new Map<string, string>();
   let missing = 0;
-  for (const id of new Set(notes.flatMap((note) => imagesIn(note.doc)))) {
+  for (const id of new Set([...notes.flatMap((note) => imagesIn(note.doc)), ...entries.flatMap(filesOf)])) {
     try {
       const { type } = await backend().attachmentLoad(id);
       names.set(id, `${id}.${EXTENSION[type] ?? 'bin'}`);
@@ -32,7 +34,14 @@ export async function imageFiles(notes: Note[]): Promise<ExportImages> {
   return { names, missing };
 }
 
-const attachments = (root: string, images: ExportImages): ExportFile[] =>
+/** What a person, a source or a draft in a book keeps in the vault. */
+function filesOf(entry: Entry): string[] {
+  if (entry.type === 'draft') return imagesIn(entry.doc);
+  const refs = entry.type === 'entity' ? [entry.image] : entry.type === 'source' ? entry.files.map((file) => file.ref) : [];
+  return refs.flatMap((ref) => (ref && imageId(ref)) || []);
+}
+
+export const attachments = (root: string, images: ExportImages): ExportFile[] =>
   [...images.names].map(([id, name]) => ({ path: `${root}/images/${name}`, attachment: id }));
 
 function folderPath(folder: Folder | undefined, folders: Folder[]): string[] {

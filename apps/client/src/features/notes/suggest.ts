@@ -2,8 +2,8 @@ import { Extension } from '@tiptap/react';
 import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state';
 
 export interface Suggestion {
-  /** "/" offers blocks to insert, "[[" offers notes to link. */
-  kind: 'block' | 'link';
+  /** "/" offers blocks to insert, "[[" offers notes to link, "[@" offers sources to cite. */
+  kind: 'block' | 'link' | 'cite';
   query: string;
   from: number;
   to: number;
@@ -26,12 +26,15 @@ function findTrigger(state: EditorState): Pick<Suggestion, 'kind' | 'query' | 'f
   const to = $from.pos;
   const link = /\[\[([^[\]\n]{0,80})$/.exec(before);
   if (link) return { kind: 'link', query: link[1], from: to - link[0].length, to };
-  const block = /(?:^|\s)(\/([\p{L}\d ]{0,20}))$/u.exec(before);
+  // A citation may name several sources, so only the last key is replaced.
+  const cite = /\[@(?:[^\]\n]*;\s*@?)?([^\]\n;,]{0,60})$/.exec(before);
+  if (cite) return { kind: 'cite', query: cite[1], from: to - cite[1].length, to };
+  const block = /(?:^|\s)(\/([\p{L}\p{M}\d ]{0,20}))$/u.exec(before);
   if (block) return { kind: 'block', query: block[2], from: to - block[1].length, to };
   return null;
 }
 
-/** Watches for "/" and "[[" and reports them, so React can show a menu at the caret. */
+/** Watches for "/", "[[" and "[@" and reports them, so React can show a menu at the caret. */
 export const Suggest = Extension.create<SuggestOptions>({
   name: 'suggest',
 

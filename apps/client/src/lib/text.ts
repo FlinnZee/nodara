@@ -4,6 +4,7 @@ import type { Note } from './types';
 const BLOCKS = new Set(['paragraph', 'heading', 'codeBlock', 'horizontalRule']);
 const WIKILINK = /\[\[([^[\]\n]+)\]\]/g;
 const DAY_MS = 86_400_000;
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 export const newId = (): string => crypto.randomUUID();
 
@@ -58,7 +59,8 @@ export function snippet(note: Pick<Note, 'title' | 'text'>, length = 140): strin
 }
 
 export function wordCount(text: string): number {
-  return text.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu)?.length ?? 0;
+  // Sinhala vowel signs are marks, and invisible joiners hold some of its letters together.
+  return text.match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}\u200c\u200d'’-]*/gu)?.length ?? 0;
 }
 
 /** Titles referenced as [[Title]] or [[Title|label]], in order, without duplicates. */
@@ -71,9 +73,9 @@ export function extractLinks(text: string): string[] {
   return [...titles];
 }
 
-/** The start of a text, never ending in half an emoji. */
+/** The start of a text, never ending in half an emoji or between a letter and its vowel sign. */
 export const firstCharacters = (text: string, count: number): string =>
-  Array.from(text.slice(0, count * 2)).slice(0, count).join('');
+  Array.from(graphemes.segment(text.slice(0, count * 12)), (part) => part.segment).slice(0, count).join('');
 
 export function displayTitle(note: Pick<Note, 'title' | 'text'>): string {
   const title = note.title.trim();

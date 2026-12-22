@@ -2,7 +2,11 @@ import type { Icon as Glyph } from '@phosphor-icons/react';
 import { ArrowsOutSimple } from '@phosphor-icons/react/dist/csr/ArrowsOutSimple';
 import { ArrowUUpLeft } from '@phosphor-icons/react/dist/csr/ArrowUUpLeft';
 import { ArrowUUpRight } from '@phosphor-icons/react/dist/csr/ArrowUUpRight';
+import { Asterisk } from '@phosphor-icons/react/dist/csr/Asterisk';
+import { BookBookmark } from '@phosphor-icons/react/dist/csr/BookBookmark';
+import { Books } from '@phosphor-icons/react/dist/csr/Books';
 import { CalendarBlank } from '@phosphor-icons/react/dist/csr/CalendarBlank';
+import { CaretDown } from '@phosphor-icons/react/dist/csr/CaretDown';
 import { CaretLeft } from '@phosphor-icons/react/dist/csr/CaretLeft';
 import { CaretRight } from '@phosphor-icons/react/dist/csr/CaretRight';
 import { ChartLine } from '@phosphor-icons/react/dist/csr/ChartLine';
@@ -17,6 +21,7 @@ import { CornersOut } from '@phosphor-icons/react/dist/csr/CornersOut';
 import { DotsThree } from '@phosphor-icons/react/dist/csr/DotsThree';
 import { Eye } from '@phosphor-icons/react/dist/csr/Eye';
 import { EyeSlash } from '@phosphor-icons/react/dist/csr/EyeSlash';
+import { FileText } from '@phosphor-icons/react/dist/csr/FileText';
 import { Folder } from '@phosphor-icons/react/dist/csr/Folder';
 import { FolderPlus } from '@phosphor-icons/react/dist/csr/FolderPlus';
 import { Gear } from '@phosphor-icons/react/dist/csr/Gear';
@@ -69,6 +74,7 @@ const GLYPHS = {
   more: DotsThree,
   left: CaretLeft,
   right: CaretRight,
+  down: CaretDown,
   check: Check,
   undo: ArrowUUpLeft,
   redo: ArrowUUpRight,
@@ -80,11 +86,15 @@ const GLYPHS = {
   table: Table,
   image: Image,
   link: Link,
+  cite: BookBookmark,
+  footnote: Asterisk,
+  file: FileText,
   capture: TrayArrowDown,
   calendar: CalendarBlank,
   home: House,
   inbox: Tray,
   notes: Notebook,
+  books: Books,
   write: NotePencil,
   daily: SunHorizon,
   done: CheckCircle,

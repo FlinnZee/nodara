@@ -43,8 +43,8 @@ export async function newNoteHere(): Promise<void> {
 
 export function commands(): Command[] {
   const state = useStore.getState();
-  const { go, setPref, selectedId, notes } = state;
-  const selected = selectedId ? notes[selectedId] : undefined;
+  const { go, setPref, selectedId, notes, view } = state;
+  const selected = selectedId && !notes[selectedId]?.book ? notes[selectedId] : undefined;
   const list: Command[] = [
     { id: 'new', label: 'New note', keys: 'Ctrl N', run: () => report(newNoteHere()) },
     { id: 'capture', label: 'Quick capture', keys: 'Ctrl Shift N', words: 'inbox', run: () => state.setCaptureOpen(true) },
@@ -54,9 +54,13 @@ export function commands(): Command[] {
     { id: 'tasks', label: 'Go to Tasks', keys: 'Ctrl 3', words: 'todo', run: () => go({ kind: 'tasks' }) },
     { id: 'calendar', label: 'Go to Calendar', keys: 'Ctrl 4', run: () => go({ kind: 'calendar' }) },
     { id: 'graph', label: 'Go to Graph', keys: 'Ctrl 5', words: 'mind map 3d', run: () => go({ kind: 'graph' }) },
+    { id: 'books', label: 'Go to Books', keys: 'Ctrl 6', words: 'novel studio shelf', run: () => go({ kind: 'books' }) },
+    { id: 'new-book', label: 'New book', words: 'novel thesis memoir write', run: () => go({ kind: 'books', adding: true }) },
     { id: 'favorites', label: 'Show favorites', words: 'starred', run: () => go({ kind: 'notes', filter: { type: 'favorites' } }) },
     { id: 'inbox', label: 'Go to Inbox', run: () => go({ kind: 'notes', filter: { type: 'inbox' } }) },
     { id: 'trash', label: 'Go to Trash', run: () => go({ kind: 'notes', filter: { type: 'trash' } }) },
+    { id: 'typing', label: state.prefs.typing === 'english' ? 'Type in Sinhala' : 'Type in English', keys: 'Ctrl Space', words: 'singlish wijesekara unicode', run: () => state.setTyping(state.prefs.typing === 'english' ? state.prefs.sinhala : 'english') },
+    { id: 'sinhala-keys', label: 'Show the Sinhala keys', words: 'keyboard wijesekara singlish', run: () => state.setKeysOpen(true) },
     { id: 'light', label: 'Use the light theme', run: () => setPref('theme', 'light') },
     { id: 'dark', label: 'Use the dark theme', run: () => setPref('theme', 'dark') },
     { id: 'settings', label: 'Open settings', keys: 'Ctrl ,', run: () => go({ kind: 'settings', tab: 'appearance' }) },
@@ -80,6 +84,9 @@ export function commands(): Command[] {
       run: () => setPref('palette', palette),
     })),
   ];
+  if (selectedId && notes[selectedId]?.book && view.kind === 'book' && view.tab === 'write') {
+    list.unshift({ id: 'focus', label: state.focused ? 'Leave focus' : 'Focus on this page', keys: 'Ctrl .', run: () => state.setFocused(!state.focused) });
+  }
   if (selected && selected.deletedAt === null) {
     list.unshift(
       { id: 'focus', label: state.focused ? 'Leave focus' : 'Focus on this note', keys: 'Ctrl .', run: () => state.setFocused(!state.focused) },

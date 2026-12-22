@@ -10,12 +10,16 @@ apps/client
     database.rs   SQLite schema, migrations, encrypted storage of records, versions, attachments
     vault.rs      Vault lifecycle, records, earlier versions, attachments, backup and restore
     commands.rs   The command surface exposed to the interface
+    print.rs      Prints the laid-out pages of a book to PDF through WebView2
+    update.rs     Finds, downloads and installs new versions
     lib.rs        Application setup, plugins, global shortcut
   src
     lib/          Pure logic: text, Markdown, search, link graph, tasks, diff, export, colour,
-                  backend bridge
-    app/          Store, shell, title bar, sidebar, commands
-    features/     vault, tour, home, notes, tasks, calendar, graph, search, capture, settings
+                  Sinhala typing, backend bridge
+    lib/book/     Books: the model and its tree, citations, compiling, and one file for each format
+    app/          Store, shell, title bar, sidebar, commands, changes to books, updates
+    features/     vault, tour, home, notes, books, tasks, calendar, graph, search, capture, typing,
+                  updates, settings
     components/   Mark (logo), Icon, Segmented, Pop, TaskLine
     styles/       tokens.css (palettes), base.css, frame.css and one file for each kind of screen
 ```
@@ -46,6 +50,44 @@ case, so they survive Markdown export unchanged. Due dates are plain text too, i
 `@2026-12-31`, at the end of a checklist item. Tasks and Calendar have no storage of their own: they
 read checklist items out of the notes and write changes back into them.
 
+## Books
+
+A book is one encrypted record with its settings, its layout and the order of its parts. Every
+chapter, scene and page is a document like a note, with the id of its book in its payload, so
+versions, images and links work in a chapter exactly as they do in a note. People, places, events,
+sources and kept drafts are records of their own that belong to a book. A chapter that the book's
+tree has lost is put back into it when the vault opens, and one whose book cannot be read is shown
+among the notes, so its text is never out of sight.
+
+Citations are plain text, `[@key, p. 12]`, and so are footnotes, `^[…]`. Compiling a book resolves
+them, numbers chapters and notes, and gives one structure that every format is written from: HTML
+for the preview, PDF pages, EPUB, Word, Markdown and plain text. The Word and EPUB files are written
+by the app itself, including the zip around them.
+
+The PDF is laid out as HTML and printed by the WebView. It is printed twice: the first pass tells
+on which sheet each part starts, the second one carries the page numbers, running heads and contents
+that follow from that.
+
+## Sinhala typing
+
+`lib/sinhala.ts` turns one key and the few characters before the caret into an edit, for typing by
+sound and for the Wijesekara layout (SLS 1134). `lib/typing.ts` listens for keys on the way into the
+page and applies the edit to whatever has the focus: a plain field, the text editor or the Markdown
+editor. Password fields are never touched.
+
+## Updates
+
+The interface decides when to look for an update and when to install it (`app/updates.ts`);
+`update.rs` does the work with Tauri's updater. A release is described by `latest.json` in the newest
+GitHub release. The installer is downloaded into memory and checked against the public key in
+`tauri.conf.json`; its signature must also name the version that was announced, so an old installer
+cannot be passed off as a new one.
+
+It is installed when the window closes, when somebody asks for it, after five minutes without any
+input, or after twenty seconds on the lock screen. Everything is saved first, and if that fails the
+update waits. It never happens during setup or while the recovery key is on screen. A version that
+was started once and did not take is not started again without being asked for.
+
 ## Storage
 
 One SQLite file, `nodara.db`, in the application data directory
@@ -53,8 +95,9 @@ One SQLite file, `nodara.db`, in the application data directory
 `PRAGMA user_version`; a database written by a newer version is refused rather than opened.
 
 Tables: `vault` (key-derivation parameters and the two wrapped copies of the workspace key),
-`documents` and `folders` (id, revision, timestamps, nonce, ciphertext), `versions` (earlier states
-of a note), `attachments` (images), `settings` (the capture shortcut).
+`documents`, `folders`, `books` and `book_entries` (id, revision, timestamps, nonce, ciphertext),
+`versions` (earlier states of a note or chapter), `attachments` (images, and PDF files kept with a
+source), `settings` (the capture shortcut).
 
 A version is kept when a save arrives ten minutes or more after the last save or the last version,
 and before an earlier version is restored; each note keeps its newest 60. Images are PNG, JPEG, GIF
@@ -87,5 +130,6 @@ Radial and Mind map are SVG trees grown breadth-first from the centre note, up t
 canvas maps show at most the 400 most linked notes, always with the note they were opened from and
 its neighbours, and say so when notes are left out.
 
-Fonts (Onest, Literata, Commit Mono) are bundled, so the application makes no network requests. The
-content security policy allows only the application's own origin and Tauri's IPC.
+Fonts (Onest, Literata, Commit Mono) are bundled. The content security policy allows only the
+application's own origin and Tauri's IPC, so the interface itself cannot reach the network. The only
+requests Nodara makes are those for updates, and they come from the Rust side.

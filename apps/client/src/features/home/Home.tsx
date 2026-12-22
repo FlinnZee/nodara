@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { lastChange } from '../../app/books';
 import { liveNotes, report, useStore } from '../../app/store';
 import { Icon } from '../../components/Icon';
 import { Mark } from '../../components/Mark';
@@ -9,8 +10,10 @@ import { tasksIn } from '../../lib/tasks';
 import { dateOf, dayKey, displayTitle, formatCount, formatWhen, plural, snippet, wordCount } from '../../lib/text';
 import { buildGraphData } from '../graph/data';
 import { GraphCanvas } from '../graph/GraphCanvas';
+import { ShelfBook } from '../books/BooksView';
 
 const RECENT_CARDS = 6;
+const RECENT_BOOKS = 2;
 const ACTIVITY_DAYS = 14;
 const TOP_TAGS = 12;
 const TOP_CONNECTED = 5;
@@ -21,6 +24,7 @@ const shortDay = (date: Date) => date.toLocaleDateString('en-GB', { day: 'numeri
 export function Home() {
   const notes = useStore((state) => state.notes);
   const folders = useStore((state) => state.folders);
+  const books = useStore((state) => state.books);
   const today = useStore((state) => state.today);
   const draft = useStore((state) => state.draft);
   const { openNote, go, capture, createNote, openDay, setDraft } = useStore.getState();
@@ -70,6 +74,15 @@ export function Home() {
         .filter((task) => !task.done && task.due !== null && task.due <= today)
         .sort((a, b) => a.due!.localeCompare(b.due!)),
     [live, today],
+  );
+
+  const shelf = useMemo(
+    () =>
+      Object.values(books)
+        .filter((book) => book.deletedAt === null)
+        .map((book) => ({ book, changed: lastChange(book, notes) }))
+        .sort((a, b) => b.changed - a.changed),
+    [books, notes],
   );
 
   const newNote = () => report(createNote().then((note) => openNote(note.id)));
@@ -181,6 +194,22 @@ export function Home() {
                 <div className="due-list">
                   {due.slice(0, MAX_DUE).map((task) => (
                     <TaskLine key={`${task.noteId}-${task.index}`} task={task} />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {shelf.length > 0 && (
+              <section>
+                <div className="section-head">
+                  <h2>Books</h2>
+                  <button type="button" className="text-btn" onClick={() => go({ kind: 'books' })}>
+                    {shelf.length > RECENT_BOOKS ? `All ${formatCount(shelf.length)}` : 'All books'}
+                  </button>
+                </div>
+                <div className="shelf is-small">
+                  {shelf.slice(0, RECENT_BOOKS).map(({ book, changed }) => (
+                    <ShelfBook key={book.id} book={book} changed={changed} />
                   ))}
                 </div>
               </section>

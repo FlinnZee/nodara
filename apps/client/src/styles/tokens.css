@@ -4,9 +4,10 @@
  * The graph reads its colours from here, so --hue-*, --text, --muted, --ground and --edge stay hex.
  */
 :root {
-  --sans: 'Onest Variable', 'Segoe UI Variable', 'Segoe UI', sans-serif;
-  --book: 'Literata Variable', Georgia, serif;
-  --mono: 'Commit Mono', Consolas, monospace;
+  /* Nirmala UI comes with Windows and draws the Sinhala letters the other typefaces lack. */
+  --sans: 'Onest Variable', 'Nirmala UI', 'Segoe UI Variable', 'Segoe UI', sans-serif;
+  --book: 'Literata Variable', 'Nirmala UI', Georgia, serif;
+  --mono: 'Commit Mono', 'Nirmala UI', Consolas, monospace;
   --writing: var(--sans);
 
   --bar: 40px;

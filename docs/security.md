@@ -3,12 +3,12 @@
 ## Model
 
 Nodara protects note content at rest on the device. Someone who copies `nodara.db` without the
-password or the recovery key cannot read titles, bodies, tags, folder names, images or earlier
+password or the recovery key cannot read titles, bodies, tags, folder names, books, images or earlier
 versions. The same holds for a backup file.
 
 It does not protect against software running as the same Windows user while the vault is unlocked,
-and it does not hide how many notes, images and versions exist, how large they are, or when they
-were changed.
+and it does not hide how many notes, books, images and versions exist, how large they are, or when
+they were changed.
 
 ## Keys
 
@@ -30,9 +30,23 @@ disk; it is never overwritten or deleted automatically.
 
 ## Stored unencrypted
 
-Record, version and image ids (random) and sizes, which version belongs to which note, revision
-numbers, created, updated and deleted timestamps, key-derivation parameters and salts, the capture
-shortcut, and interface preferences (theme, colours, typeface, density, editor width, sort order).
+Record, version and image ids (random) and sizes, whether a record is a document, a folder, a book or
+something kept with a book, which version belongs to which document, revision numbers, created,
+updated and deleted timestamps, key-derivation parameters and salts, the capture shortcut, interface
+preferences (theme, colours, typeface, density, editor width, sort order, way of typing), and the
+number of the installed version.
+
+## Network
+
+Nodara contacts one place, GitHub, and for one reason, updates. It asks for
+`https://github.com/FlinnZee/nodara/releases/latest/download/latest.json` a few seconds after it
+starts and every six hours, and downloads the installer when there is a newer version. GitHub sees
+the IP address and the name of the updater library, as with any download. Nothing about the vault is
+sent. The switch in Settings, About turns this off; then it happens only when Check now is pressed.
+
+An installer is accepted only with a valid minisign signature from Nodara's own key, made for exactly
+the version that was announced. The private key is not in this repository. Whoever holds both that
+key and the GitHub account could publish an update, so the trust in updates is trust in those two.
 
 ## Things to know
 
@@ -41,7 +55,8 @@ shortcut, and interface preferences (theme, colours, typeface, density, editor w
 - Recovery with the recovery key sets a new password. The recovery key itself cannot be rotated in
   this release.
 - If both the password and the recovery key are lost, the notes cannot be recovered by anyone.
-- Exported Markdown and JSON files, and the images beside them, are plain. They are not encrypted.
+- Exported Markdown and JSON files, finished books, and the images beside them, are plain. They are
+  not encrypted.
 - A backup opens with the password and the recovery key that were current when it was made. Changing
   the password later does not change older backups.
 - Permanent delete removes the note, its earlier versions and the images nothing else shows, and

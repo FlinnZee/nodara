@@ -1,7 +1,8 @@
 // An in-memory backend for inspecting the interface in a plain browser during
 // development. Nothing here is encrypted or persisted, and release builds never load it.
-// Add ?vault=setup or ?vault=locked to the URL to see those screens.
+// Add ?vault=setup or ?vault=locked to the URL to see those screens, or ?update to be offered one.
 import type { Backend } from './backend';
+import { sampleBook } from './book/sample.fixture';
 import { fromMarkdown } from './markdown';
 import { dayKey } from './text';
 import type { RawRecord, RecordKind } from './types';
@@ -237,7 +238,12 @@ export function createFixtureBackend(): Backend {
   const now = Date.now();
   let exists = mode !== 'setup';
   let unlocked = exists && mode !== 'locked';
-  const tables: Record<RecordKind, Map<string, RawRecord>> = { document: new Map(), folder: new Map() };
+  const tables: Record<RecordKind, Map<string, RawRecord>> = {
+    document: new Map(),
+    folder: new Map(),
+    book: new Map(),
+    entry: new Map(),
+  };
 
   for (const folder of FOLDERS) {
     const { id, ...payload } = folder;
@@ -249,6 +255,11 @@ export function createFixtureBackend(): Backend {
     const id = `n-${index + 1}`;
     tables.document.set(id, { id, revision: 1, createdAt: now - age - 3 * DAY, updatedAt: now - age, deletedAt: null, payload });
   });
+
+  const sample = sampleBook(now);
+  for (const item of sample.books) tables.book.set(item.id, item);
+  for (const item of sample.documents) tables.document.set(item.id, item);
+  for (const item of sample.entries) tables.entry.set(item.id, item);
 
   const images = new Map<string, { type: string; bytes: Uint8Array }>();
   const versions = new Map<string, { savedAt: number; payload: unknown }[]>();
@@ -270,8 +281,7 @@ export function createFixtureBackend(): Backend {
   return {
     vaultState: async () => ({ exists, unlocked, replaceable: false }),
     vaultCreate: async () => {
-      tables.document.clear();
-      tables.folder.clear();
+      for (const table of Object.values(tables)) table.clear();
       exists = true;
       unlocked = true;
       return 'D3M0-K3YF-0R7H-1SBR-0WS3-R0N1-YN07-R3A1';
@@ -287,6 +297,8 @@ export function createFixtureBackend(): Backend {
     workspaceLoad: async () => ({
       documents: [...tables.document.values()],
       folders: [...tables.folder.values()],
+      books: [...tables.book.values()],
+      entries: [...tables.entry.values()],
       damaged: [],
     }),
     recordSave: async (kind, id, payload, touch) => {
@@ -303,23 +315,26 @@ export function createFixtureBackend(): Backend {
       tables[kind].set(id, next);
       return { revision: next.revision, createdAt: next.createdAt, updatedAt: next.updatedAt };
     },
-    documentTrash: async (id) => {
+    recordTrash: async (kind, id) => {
       const stamp = Date.now();
-      const existing = record('document', id);
+      const existing = record(kind, id);
       if (existing) existing.deletedAt = stamp;
       return stamp;
     },
-    documentRestore: async (id) => {
-      const existing = record('document', id);
+    recordRestore: async (kind, id) => {
+      const existing = record(kind, id);
       if (existing) existing.deletedAt = null;
     },
     folderPurge: async (id) => void tables.folder.delete(id),
-    documentsPurge: async (ids) => {
-      for (const id of ids) {
+    recordsPurge: async ({ documents = [], books = [], entries = [] }) => {
+      for (const id of documents) {
         tables.document.delete(id);
         versions.delete(id);
       }
-      const kept = JSON.stringify([[...tables.document.values()], [...versions.values()]]);
+      for (const id of books) tables.book.delete(id);
+      for (const id of entries) tables.entry.delete(id);
+      const shown = [tables.document, tables.book, tables.entry].map((table) => [...table.values()]);
+      const kept = JSON.stringify([shown, [...versions.values()]]);
       for (const id of images.keys()) if (!kept.includes(id)) images.delete(id);
     },
     versionList: async (id) => versions.get(id) ?? [],
@@ -338,8 +353,17 @@ export function createFixtureBackend(): Backend {
     exportWrite: async (_directory, files) => files.length,
     importRead: async () => ({ files: [], skipped: [] }),
     textFileSave: async () => undefined,
+    bookFileSave: async () => undefined,
+    bookPdf: async () => {
+      throw new Error('Only the desktop app can print to PDF.');
+    },
     captureShortcut: async () => shortcut,
     captureShortcutSet: async (accelerator) => (shortcut = { accelerator, registered: accelerator !== '' }),
+    updateCheck: async () => (new URLSearchParams(location.search).has('update') ? { version: '9.9.9', notes: 'What is new would stand here.' } : null),
+    updateDownload: async () => undefined,
+    updateInstall: async () => {
+      throw new Error('Only the desktop app can install an update.');
+    },
     pickFolder: async () => null,
     pickImportFiles: async () => [],
     pickBackupFile: async () => null,

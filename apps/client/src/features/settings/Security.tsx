@@ -79,7 +79,7 @@ export function Security() {
         <p>
           Notes, titles, tags, folder names, images and earlier versions are encrypted with XChaCha20-Poly1305. Your
           password is turned into a key with Argon2id (64 MiB, 3 passes). Only times and record numbers are readable in
-          the file, and nothing leaves this computer.
+          the file, and none of it leaves this computer.
         </p>
       </Section>
     </>

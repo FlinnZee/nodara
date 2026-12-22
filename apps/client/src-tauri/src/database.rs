@@ -60,12 +60,36 @@ const MIGRATIONS: &[&str] = &["
         ciphertext BLOB NOT NULL,
         created_at INTEGER NOT NULL
     );
+", "
+    CREATE TABLE books (
+        id TEXT PRIMARY KEY,
+        revision INTEGER NOT NULL,
+        key_version INTEGER NOT NULL,
+        nonce BLOB NOT NULL,
+        ciphertext BLOB NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        deleted_at INTEGER
+    );
+    CREATE TABLE book_entries (
+        id TEXT PRIMARY KEY,
+        revision INTEGER NOT NULL,
+        key_version INTEGER NOT NULL,
+        nonce BLOB NOT NULL,
+        ciphertext BLOB NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        deleted_at INTEGER
+    );
 "];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Table {
     Documents,
     Folders,
+    Books,
+    /// The people, places, events, sources and drafts that belong to a book.
+    BookEntries,
 }
 
 impl Table {
@@ -73,6 +97,8 @@ impl Table {
         match self {
             Table::Documents => "documents",
             Table::Folders => "folders",
+            Table::Books => "books",
+            Table::BookEntries => "book_entries",
         }
     }
 }
@@ -262,14 +288,17 @@ impl Database {
         Ok(())
     }
 
-    /// Deletes documents with their versions, and the given images, all or nothing.
-    pub fn purge_documents(&mut self, ids: &[String], images: &[String]) -> Result<()> {
+    /// Deletes records, the versions of those that are documents, and the given attachments,
+    /// all or nothing.
+    pub fn purge(&mut self, records: &[(Table, &str)], attachments: &[String]) -> Result<()> {
         let tx = self.conn.transaction()?;
-        for id in ids {
-            tx.execute("DELETE FROM versions WHERE document_id = ?1", [id])?;
-            tx.execute("DELETE FROM documents WHERE id = ?1", [id])?;
+        for (table, id) in records {
+            if *table == Table::Documents {
+                tx.execute("DELETE FROM versions WHERE document_id = ?1", [id])?;
+            }
+            tx.execute(&format!("DELETE FROM {} WHERE id = ?1", table.name()), [id])?;
         }
-        for id in images {
+        for id in attachments {
             tx.execute("DELETE FROM attachments WHERE id = ?1", [id])?;
         }
         tx.commit()?;
@@ -478,7 +507,7 @@ mod tests {
         assert_eq!(database.records(Table::Documents).unwrap()[0].deleted_at, Some(50));
         database.set_deleted(Table::Documents, "a", None).unwrap();
         assert_eq!(database.records(Table::Documents).unwrap()[0].deleted_at, None);
-        database.purge_documents(&["a".to_string()], &[]).unwrap();
+        database.purge(&[(Table::Documents, "a")], &[]).unwrap();
         assert!(database.records(Table::Documents).unwrap().is_empty());
     }
 
@@ -510,6 +539,8 @@ mod tests {
         assert_eq!(database.records(Table::Documents).unwrap().len(), 1);
         assert!(database.versions("a").unwrap().is_empty());
         assert!(database.attachment("x").unwrap().is_none());
+        assert!(database.records(Table::Books).unwrap().is_empty());
+        assert!(database.records(Table::BookEntries).unwrap().is_empty());
     }
 
     #[test]

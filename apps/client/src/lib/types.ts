@@ -1,4 +1,5 @@
 import type { JSONContent } from '@tiptap/react';
+import type { ItemInfo } from './book/model';
 import type { Hue } from './colour';
 
 /** The encrypted body of a note. Everything here is sealed before it reaches disk. */
@@ -12,9 +13,13 @@ export interface NotePayload {
   inbox: boolean;
   /** Set on daily notes, as YYYY-MM-DD. */
   daily?: string;
+  /** Set on the chapters, scenes and pages of a book. They live in Book Studio, not among the notes. */
+  book?: ItemInfo;
 }
 
 export interface Note extends NotePayload {
+  /** Set in place of `book` while the book itself cannot be read, so that saving keeps it. */
+  lostBook?: ItemInfo;
   id: string;
   revision: number;
   createdAt: number;
@@ -36,7 +41,7 @@ export interface Folder extends FolderPayload {
   createdAt: number;
 }
 
-export type RecordKind = 'document' | 'folder';
+export type RecordKind = 'document' | 'folder' | 'book' | 'entry';
 
 export interface RawRecord {
   id: string;
@@ -83,7 +88,25 @@ export type NoteFilter =
   | { type: 'folder'; id: string }
   | { type: 'tag'; tag: string };
 
-export type SettingsTab = 'appearance' | 'capture' | 'security' | 'data' | 'keys' | 'about';
+/** A newer version of Nodara. */
+export interface Release {
+  version: string;
+  notes: string;
+}
+
+export type SettingsTab = 'appearance' | 'typing' | 'capture' | 'security' | 'data' | 'keys' | 'about';
+
+export type BookTab =
+  | 'write'
+  | 'board'
+  | 'outline'
+  | 'people'
+  | 'world'
+  | 'timeline'
+  | 'sources'
+  | 'progress'
+  | 'publish'
+  | 'settings';
 
 export type View =
   | { kind: 'home' }
@@ -91,6 +114,8 @@ export type View =
   | { kind: 'tasks' }
   | { kind: 'calendar'; day?: string }
   | { kind: 'graph'; focusId?: string }
+  | { kind: 'books'; adding?: boolean }
+  | { kind: 'book'; id: string; tab: BookTab }
   | { kind: 'settings'; tab: SettingsTab };
 
 export type Theme = 'system' | 'light' | 'dark';

@@ -12,6 +12,8 @@ const MAX_TAGS = 10;
 const INDENT = 14;
 
 function sameView(a: View, b: View): boolean {
+  // An open book is still in Books.
+  if (b.kind === 'books') return a.kind === 'books' || a.kind === 'book';
   if (a.kind !== b.kind) return false;
   if (a.kind !== 'notes' || b.kind !== 'notes') return true;
   const [x, y] = [a.filter, b.filter];
@@ -200,6 +202,7 @@ export function Sidebar() {
         {row({ kind: 'tasks' }, 'done', 'Tasks', count(dueCount))}
         {row({ kind: 'calendar' }, 'calendar', 'Calendar')}
         {row({ kind: 'graph' }, 'graph', 'Graph')}
+        {row({ kind: 'books' }, 'books', 'Books')}
 
         <div className="nav-group">
           <span>Folders</span>

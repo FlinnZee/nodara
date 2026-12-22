@@ -294,3 +294,15 @@
   justify-items: center;
   color: var(--frame-muted);
 }
+.tour-covers {
+  grid-template-columns: repeat(3, 132px);
+  align-items: center;
+  justify-content: center;
+  justify-items: stretch;
+}
+.tour-covers > div {
+  animation: rise 0.5s var(--glide) backwards calc(var(--i) * 110ms);
+}
+.tour-covers > div:nth-child(2) {
+  margin-top: -44px;
+}

@@ -245,6 +245,10 @@ code {
   background: var(--well);
   color: var(--accent-text);
 }
+/* The panel icon points at the side its panel is on. */
+.icon-btn.is-mirrored .icon {
+  scale: -1 1;
+}
 .button-row {
   display: flex;
   flex-wrap: wrap;

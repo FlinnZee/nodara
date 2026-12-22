@@ -1,5 +1,6 @@
 import { useStore } from '../../app/store';
 import { Mark } from '../../components/Mark';
+import { UpdateSettings } from '../updates/Updates';
 import { Section } from './Section';
 
 const LICENSES: [string, string][] = [
@@ -35,6 +36,7 @@ export function About() {
           Take the tour again
         </button>
       </Section>
+      <UpdateSettings />
       <Section title="Built with" about="Open-source projects, each under its own licence.">
         <table className="licenses">
           <thead>

@@ -1,4 +1,4 @@
-import type { ExportFile, ImportResult, RawRecord, RecordKind, SavedMeta, ShortcutStatus } from './types';
+import type { ExportFile, ImportResult, RawRecord, RecordKind, Release, SavedMeta, ShortcutStatus } from './types';
 
 /** A kind of file, as the open and save dialogs offer it. */
 export interface FileKind {
@@ -7,6 +7,13 @@ export interface FileKind {
 }
 
 export const BACKUP_FILE: FileKind = { name: 'Nodara backup', extensions: ['nodara'] };
+
+/** Records to delete for good, by kind. */
+export interface Purge {
+  documents?: string[];
+  books?: string[];
+  entries?: string[];
+}
 
 /** Everything the interface asks of the native core. */
 export interface Backend {
@@ -17,13 +24,20 @@ export interface Backend {
   vaultRecover(recoveryKey: string, newPassword: string): Promise<void>;
   vaultChangePassword(current: string, next: string): Promise<void>;
   vaultLock(): Promise<void>;
-  workspaceLoad(): Promise<{ documents: RawRecord[]; folders: RawRecord[]; damaged: string[] }>;
+  workspaceLoad(): Promise<{
+    documents: RawRecord[];
+    folders: RawRecord[];
+    books: RawRecord[];
+    /** The people, places, events, sources and drafts of every book. */
+    entries: RawRecord[];
+    damaged: string[];
+  }>;
   recordSave(kind: RecordKind, id: string, payload: unknown, touch: boolean): Promise<SavedMeta>;
-  documentTrash(id: string): Promise<number>;
-  documentRestore(id: string): Promise<void>;
+  recordTrash(kind: RecordKind, id: string): Promise<number>;
+  recordRestore(kind: RecordKind, id: string): Promise<void>;
   folderPurge(id: string): Promise<void>;
-  /** Deletes notes for good, with their versions and the images no other note or version shows. */
-  documentsPurge(ids: string[]): Promise<void>;
+  /** Deletes records for good, with their versions and the images and files nothing else shows. */
+  recordsPurge(records: Purge): Promise<void>;
   /** Earlier states of a note, newest first. */
   versionList(id: string): Promise<{ savedAt: number; payload: unknown }[]>;
   /** Keeps the saved state of a note as a version. */
@@ -37,8 +51,18 @@ export interface Backend {
   exportWrite(directory: string, files: ExportFile[]): Promise<number>;
   importRead(paths: string[]): Promise<ImportResult>;
   textFileSave(path: string, content: string): Promise<void>;
+  /** Writes a finished book, or a file kept with one, to a path the person picked. */
+  bookFileSave(path: string, bytes: Uint8Array): Promise<void>;
+  /** Prints what the window has laid out for print, as a PDF. */
+  bookPdf(): Promise<Uint8Array>;
   captureShortcut(): Promise<ShortcutStatus>;
   captureShortcutSet(accelerator: string): Promise<ShortcutStatus>;
+  /** Asks GitHub for the newest release. Null when this is it. */
+  updateCheck(): Promise<Release | null>;
+  /** Downloads the release that was found and checks its signature. */
+  updateDownload(): Promise<void>;
+  /** Ends the app and installs what was downloaded. Comes back only when it failed. */
+  updateInstall(restart: boolean): Promise<void>;
   pickFolder(): Promise<string | null>;
   pickImportFiles(): Promise<string[]>;
   pickBackupFile(): Promise<string | null>;
@@ -74,10 +98,10 @@ async function createTauriBackend(): Promise<Backend> {
     vaultLock: () => invoke('vault_lock'),
     workspaceLoad: () => invoke('workspace_load'),
     recordSave: (kind, id, payload, touch) => invoke('record_save', { kind, id, payload, touch }),
-    documentTrash: (id) => invoke('document_trash', { id }),
-    documentRestore: (id) => invoke('document_restore', { id }),
+    recordTrash: (kind, id) => invoke('record_trash', { kind, id }),
+    recordRestore: (kind, id) => invoke('record_restore', { kind, id }),
     folderPurge: (id) => invoke('folder_purge', { id }),
-    documentsPurge: (ids) => invoke('documents_purge', { ids }),
+    recordsPurge: (records) => invoke('records_purge', { records }),
     versionList: (id) => invoke('version_list', { id }),
     versionSnapshot: (id) => invoke('version_snapshot', { id }),
     attachmentSave: (id, type, bytes) => invoke('attachment_save', bytes, { headers: { 'x-id': id, 'x-type': type } }),
@@ -91,8 +115,20 @@ async function createTauriBackend(): Promise<Backend> {
     exportWrite: (directory, files) => invoke('export_write', { directory, files }),
     importRead: (paths) => invoke('import_read', { paths }),
     textFileSave: (path, content) => invoke('text_file_save', { path, content }),
+    bookFileSave: (path, bytes) => {
+      const name = new TextEncoder().encode(path);
+      const body = new Uint8Array(4 + name.length + bytes.length);
+      new DataView(body.buffer).setUint32(0, name.length, true);
+      body.set(name, 4);
+      body.set(bytes, 4 + name.length);
+      return invoke('book_file_save', body);
+    },
+    bookPdf: async () => new Uint8Array(await invoke<ArrayBuffer>('book_pdf')),
     captureShortcut: () => invoke('capture_shortcut'),
     captureShortcutSet: (accelerator) => invoke('capture_shortcut_set', { accelerator }),
+    updateCheck: () => invoke('update_check'),
+    updateDownload: () => invoke('update_download'),
+    updateInstall: (restart) => invoke('update_install', { restart }),
     pickFolder: async () => {
       const picked = await dialog.open({ directory: true, multiple: false });
       return typeof picked === 'string' ? picked : null;

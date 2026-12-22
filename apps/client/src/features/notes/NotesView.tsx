@@ -10,6 +10,7 @@ import type { Note, NoteFilter } from '../../lib/types';
 import { NoteSheet } from './NoteSheet';
 
 function matches(note: Note, filter: NoteFilter): boolean {
+  if (note.book) return false;
   if (filter.type === 'trash') return note.deletedAt !== null;
   if (note.deletedAt !== null) return false;
   switch (filter.type) {

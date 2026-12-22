@@ -8,6 +8,7 @@ import { tags } from '@lezer/highlight';
 import { useEffect, useRef } from 'react';
 import { beforeSaving } from '../../app/store';
 import { fromMarkdown, toMarkdown } from '../../lib/markdown';
+import { REACH, takeTyping } from '../../lib/typing';
 
 const PARSE_DELAY_MS = 300;
 
@@ -67,6 +68,22 @@ export function MarkdownEditor({ doc, onChange }: MarkdownEditorProps) {
       }),
     });
     view.focus();
+    takeTyping(view.contentDOM, () => {
+      const { from, to } = view.state.selection.main;
+      return {
+        before: view.state.sliceDoc(Math.max(0, from - REACH), from),
+        selected: to > from,
+        apply: ({ remove, insert }) => {
+          const start = from - remove;
+          view.dispatch({
+            changes: { from: start, to, insert },
+            selection: { anchor: start + insert.length },
+            userEvent: insert ? 'input.type' : 'delete.backward',
+            scrollIntoView: true,
+          });
+        },
+      };
+    });
     const release = beforeSaving(commit);
     return () => {
       release();

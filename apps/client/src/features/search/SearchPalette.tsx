@@ -3,10 +3,12 @@ import { findCommands } from '../../app/commands';
 import { liveNotes, useStore } from '../../app/store';
 import { Icon } from '../../components/Icon';
 import { useReturnFocus } from '../../lib/focus';
-import { searchNotes } from '../../lib/search';
+import { searchNotes, type Snippet } from '../../lib/search';
+import { searchBooks } from '../books/find';
 import { displayTitle, formatWhen, plural, snippet } from '../../lib/text';
 
 const MAX_NOTES = 30;
+const MAX_IN_BOOKS = 20;
 const MAX_COMMANDS = 6;
 
 interface Entry {
@@ -15,9 +17,19 @@ interface Entry {
   run(beside: boolean): void;
 }
 
+const Marked = ({ snippet: { before, match, after } }: { snippet: Snippet }) => (
+  <>
+    {before}
+    <mark>{match}</mark>
+    {after}
+  </>
+);
+
 export function SearchPalette() {
   const notes = useStore((state) => state.notes);
   const folders = useStore((state) => state.folders);
+  const books = useStore((state) => state.books);
+  const records = useStore((state) => state.entries);
   const { openNote, openBeside, setSearchOpen } = useStore.getState();
   useReturnFocus();
   const close = () => setSearchOpen(false);
@@ -30,6 +42,7 @@ export function SearchPalette() {
   const text = onlyCommands ? query.slice(1).trim() : query.trim();
 
   const hits = useMemo(() => (onlyCommands ? [] : searchNotes(live, folders, text)), [live, folders, text, onlyCommands]);
+  const inBooks = useMemo(() => (onlyCommands ? [] : searchBooks(books, notes, records, text)), [books, notes, records, text, onlyCommands]);
   const found = text && !onlyCommands ? hits.slice(0, MAX_NOTES) : onlyCommands ? [] : live.slice(0, 6).map((note) => ({ note, snippet: null }));
   const actions = useMemo(
     () => (onlyCommands ? findCommands(text) : text ? findCommands(text).slice(0, MAX_COMMANDS) : findCommands('').slice(0, 4)),
@@ -45,16 +58,28 @@ export function SearchPalette() {
           <strong>{displayTitle(hit.note)}</strong>
           <time>{formatWhen(hit.note.updatedAt)}</time>
           <span>
-            {hit.snippet ? (
-              <>
-                {hit.snippet.before}
-                <mark>{hit.snippet.match}</mark>
-                {hit.snippet.after}
-              </>
-            ) : (
-              snippet(hit.note, 120)
-            )}
+            {hit.snippet ? <Marked snippet={hit.snippet} /> : snippet(hit.note, 120)}
           </span>
+        </>
+      ),
+    }),
+  );
+  const bookEntries = inBooks.slice(0, MAX_IN_BOOKS).map(
+    (hit): Entry => ({
+      key: hit.id,
+      run: () => {
+        close();
+        hit.open();
+      },
+      content: (
+        <>
+          <strong>{hit.title}</strong>
+          <time>{hit.where}</time>
+          {hit.snippet && (
+            <span>
+              <Marked snippet={hit.snippet} />
+            </span>
+          )}
         </>
       ),
     }),
@@ -74,7 +99,7 @@ export function SearchPalette() {
       ),
     }),
   );
-  const entries = [...noteEntries, ...actionEntries];
+  const entries = [...noteEntries, ...bookEntries, ...actionEntries];
 
   useEffect(() => setIndex(0), [query]);
   useEffect(() => {
@@ -126,17 +151,18 @@ export function SearchPalette() {
             aria-controls="hits"
             aria-activedescendant={entries.length ? `hit-${index}` : undefined}
             aria-label="Search or run a command"
-            placeholder="Search notes, or type > for commands"
+            placeholder="Search notes and books, or type > for commands"
             autoFocus
             spellCheck={false}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
-          {text && !onlyCommands && <span className="quiet">{plural(hits.length, 'note')}</span>}
+          {text && !onlyCommands && <span className="quiet">{plural(hits.length + inBooks.length, 'result')}</span>}
         </div>
         <div className="palette-list scroll" ref={list} id="hits" role="listbox" aria-label="Results">
           {group(text ? 'Notes' : 'Recent', noteEntries, 0)}
-          {group('Commands', actionEntries, noteEntries.length)}
+          {group('In your books', bookEntries, noteEntries.length)}
+          {group('Commands', actionEntries, noteEntries.length + bookEntries.length)}
           {entries.length === 0 && <p className="quiet">Nothing matches. Try fewer words, or remove a filter.</p>}
         </div>
         <footer>

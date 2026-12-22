@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Icon } from '../components/Icon';
 import { Mark } from '../components/Mark';
+import { TypingSwitch } from '../features/typing/TypingSwitch';
+import { UpdateChip } from '../features/updates/Updates';
 import { backend } from '../lib/backend';
 import { useStore } from './store';
 
@@ -9,6 +11,7 @@ export function Titlebar({ bare = false }: { bare?: boolean }) {
   const [maximized, setMaximized] = useState(false);
   const saveState = useStore((state) => state.saveState);
   const locking = useStore((state) => state.locking);
+  const ready = useStore((state) => state.phase === 'ready');
 
   useEffect(() => {
     let stop: (() => void) | undefined;
@@ -37,6 +40,8 @@ export function Titlebar({ bare = false }: { bare?: boolean }) {
             {locking ? 'Locking' : saveState === 'saving' ? 'Saving' : saveState === 'error' ? 'Not saved, trying again' : 'Saved'}
           </span>
         )}
+        {!bare && ready && <UpdateChip />}
+        {!bare && ready && <TypingSwitch />}
         <div className="window-buttons">
           <button type="button" aria-label="Minimise" onClick={() => void backend().minimizeWindow()}>
             <Icon name="minimise" size={14} />

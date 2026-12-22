@@ -1,8 +1,12 @@
 import { create } from 'zustand';
 import { backend } from '../lib/backend';
+import { bookPayload, entryPayload, isItem, itemInfo, toBook, toEntry, type Book, type Entry, type ItemInfo } from '../lib/book/model';
+import { manuscriptWords, recordWriting } from '../lib/book/progress';
+import { reconcile } from '../lib/book/tree';
 import { folderHue, HUES, type Hue } from '../lib/colour';
 import { forgetImages } from '../lib/images';
 import { morph } from '../lib/motion';
+import type { Typing } from '../lib/sinhala';
 import { appendTask, setTaskDone, setTaskDue, type Task } from '../lib/tasks';
 import { dateOf, dayKey, docFromText, emptyDoc, longDate, messageOf, newId, plainText } from '../lib/text';
 import type {
@@ -18,6 +22,7 @@ import type {
   NoteVersion,
   Palette,
   RawRecord,
+  RecordKind,
   Theme,
   View,
 } from '../lib/types';
@@ -33,12 +38,23 @@ export interface Prefs {
   density: Density;
   editorWidth: EditorWidth;
   inspector: boolean;
+  /** The two panels beside a book's text: its items, and what is known about the open one. */
+  binder: boolean;
+  itemDetails: boolean;
   sort: SortOrder;
   graphMode: GraphMode;
   autoLock: AutoLock;
+  /** Whether Nodara looks for new versions, and installs them, by itself. */
+  updates: boolean;
+  /** What the keyboard writes. */
+  typing: Typing;
+  /** The way of typing Sinhala used last, which Ctrl Space goes back to. */
+  sinhala: Exclude<Typing, 'english'>;
+  /** On the Wijesekara layout: whether ෙ is typed ahead of its letter or after it. */
+  kombuva: 'before' | 'after';
 }
 
-interface Toast {
+export interface Toast {
   message: string;
   noteId?: string;
   undo?(): void;
@@ -54,10 +70,14 @@ interface Draft {
   tags: string;
 }
 
-interface State {
+export interface State {
   phase: Phase;
+  /** Every document: the notes, and the chapters, scenes and pages of the books. */
   notes: Record<string, Note>;
   folders: Folder[];
+  books: Record<string, Book>;
+  /** The people, places, events, sources and drafts of every book. */
+  entries: Record<string, Entry>;
   damaged: string[];
   view: View;
   selectedId: string | null;
@@ -72,6 +92,8 @@ interface State {
   captureOpen: boolean;
   searchOpen: boolean;
   tourOpen: boolean;
+  /** The chart of Sinhala keys, kept on screen while writing. */
+  keysOpen: boolean;
   draft: Draft;
   /** The local day as YYYY-MM-DD, kept right across midnight. */
   today: string;
@@ -93,7 +115,8 @@ interface State {
   openBeside(id: string | null): void;
   setFocused(focused: boolean): void;
   createNote(seed?: Partial<NotePayload>): Promise<Note>;
-  updateNote(id: string, patch: Partial<NotePayload>, touch?: boolean): void;
+  /** `writing`: somebody is typing this, which counts towards a book's writing sessions. */
+  updateNote(id: string, patch: Partial<NotePayload>, touch?: boolean, writing?: boolean): void;
   trashNote(id: string): Promise<void>;
   restoreNote(id: string): Promise<void>;
   /** Deletes notes for good, with their versions and the images no other note shows. */
@@ -113,6 +136,8 @@ interface State {
   /** Files the draft in the inbox. */
   capture(): Promise<void>;
   setPref<K extends keyof Prefs>(key: K, value: Prefs[K]): void;
+  setTyping(typing: Typing): void;
+  setKeysOpen(open: boolean): void;
   setCaptureOpen(open: boolean): void;
   setSearchOpen(open: boolean): void;
   setTourOpen(open: boolean): void;
@@ -148,9 +173,15 @@ function loadPrefs(): Prefs {
     density: readPref('density', ['comfortable', 'compact'], 'comfortable'),
     editorWidth: readPref('editorWidth', ['narrow', 'medium', 'wide'], 'medium'),
     inspector: readPref('inspector', ['true', 'false'], 'false') === 'true',
+    binder: readPref('binder', ['true', 'false'], 'true') === 'true',
+    itemDetails: readPref('itemDetails', ['true', 'false'], 'true') === 'true',
     sort: readPref('sort', ['updated', 'created', 'title'], 'updated'),
     graphMode: readPref('graphMode', GRAPH_MODES, 'galaxy'),
     autoLock: readPref('autoLock', ['never', '5', '15', '60'], 'never'),
+    updates: readPref('updates', ['true', 'false'], 'true') === 'true',
+    typing: readPref('typing', ['english', 'phonetic', 'wijesekara'], 'english'),
+    sinhala: readPref('sinhala', ['phonetic', 'wijesekara'], 'phonetic'),
+    kombuva: readPref('kombuva', ['before', 'after'], 'before'),
   };
 }
 
@@ -166,8 +197,8 @@ function applyAppearance(prefs: Prefs): void {
 }
 
 function toPayload(note: Note): NotePayload {
-  const { title, doc, tags, folderId, favorite, inbox, daily } = note;
-  return { title, doc, tags, folderId, favorite, inbox, ...(daily ? { daily } : {}) };
+  const { title, doc, tags, folderId, favorite, inbox, daily, book = note.lostBook } = note;
+  return { title, doc, tags, folderId, favorite, inbox, ...(daily ? { daily } : {}), ...(book ? { book } : {}) };
 }
 
 function toNote(record: RawRecord): Note {
@@ -186,9 +217,12 @@ function toNote(record: RawRecord): Note {
     favorite: payload.favorite === true,
     inbox: payload.inbox === true,
     daily: typeof payload.daily === 'string' ? payload.daily : undefined,
+    book: typeof payload.book?.bookId === 'string' ? toItemInfo(payload.book) : undefined,
     text: plainText(doc),
   };
 }
+
+const toItemInfo = (stored: ItemInfo): ItemInfo => ({ ...itemInfo(stored.bookId, stored.kind ?? 'chapter'), ...stored });
 
 function toFolder(record: RawRecord): Folder {
   const payload = (record.payload ?? {}) as Partial<FolderPayload>;
@@ -213,9 +247,16 @@ export const isCovered = (state: State): boolean =>
 
 export const isWritten = (draft: Draft): boolean => draft.title.trim() !== '' || draft.text.trim() !== '';
 
-/** Notes with unsaved edits, and whether the pending save should move `updatedAt`. */
-const pending = new Map<string, { timer: ReturnType<typeof setTimeout>; touch: boolean; failed: boolean }>();
-/** The last save started for each note. True when it reached the disk. */
+interface Pending {
+  kind: RecordKind;
+  timer: ReturnType<typeof setTimeout>;
+  /** Whether the save should move `updatedAt`. */
+  touch: boolean;
+  failed: boolean;
+}
+/** Records with unsaved edits, by id. */
+const pending = new Map<string, Pending>();
+/** The last save started for each record. True when it reached the disk. */
 const saving = new Map<string, Promise<boolean>>();
 /** Daily notes being started, by day. */
 const starting = new Map<string, Promise<Note>>();
@@ -242,60 +283,101 @@ function handOver(): void {
   for (const commit of commits) commit();
 }
 
-export const useStore = create<State>((set, get) => {
-  function progress(): SaveState {
-    if ([...pending.values()].some((entry) => entry.failed)) return 'error';
-    return pending.size ? 'saving' : 'saved';
-  }
+/** What the vault keeps of a record, or null when it is gone. */
+function payloadOf(kind: RecordKind, id: string): unknown {
+  const { notes, books, entries } = useStore.getState();
+  if (kind === 'document') return notes[id] ? toPayload(notes[id]) : null;
+  if (kind === 'book') return books[id] ? bookPayload(books[id]) : null;
+  if (kind === 'entry') return entries[id] ? entryPayload(entries[id]) : null;
+  // Folders are saved as they change, never through the queue.
+  return null;
+}
 
-  async function save(id: string): Promise<boolean> {
-    const entry = pending.get(id);
-    if (!entry) return true;
-    clearTimeout(entry.timer);
-    pending.delete(id);
-    const note = get().notes[id];
-    if (!note) return true;
-    try {
-      const meta = await backend().recordSave('document', id, toPayload(note), entry.touch);
-      set((state) => {
-        const current = state.notes[id];
-        if (!current) return {};
-        return { notes: { ...state.notes, [id]: { ...current, revision: meta.revision } }, saveState: progress() };
-      });
-      return true;
-    } catch {
-      // Keep the edit queued; it is still safe in memory and is retried shortly.
-      const newer = pending.get(id);
-      if (newer) clearTimeout(newer.timer);
-      pending.set(id, {
-        touch: entry.touch || newer?.touch === true,
-        failed: true,
-        timer: setTimeout(() => void persist(id), RETRY_DELAY_MS),
-      });
-      set({ saveState: 'error' });
-      return false;
-    }
-  }
+function progress(): SaveState {
+  if ([...pending.values()].some((entry) => entry.failed)) return 'error';
+  return pending.size ? 'saving' : 'saved';
+}
 
-  /** Saves a note's pending edit. One at a time for each note, so an older state never lands on a newer one. */
-  function persist(id: string): Promise<boolean> {
-    const turn = (saving.get(id) ?? Promise.resolve(true)).then(() => save(id));
-    saving.set(id, turn);
-    void turn.then(() => saving.get(id) === turn && saving.delete(id));
-    return turn;
-  }
-
-  function schedule(id: string, touch: boolean): void {
-    const existing = pending.get(id);
-    if (existing) clearTimeout(existing.timer);
-    pending.set(id, {
-      touch: touch || existing?.touch === true,
-      failed: false,
-      timer: setTimeout(() => void persist(id), SAVE_DELAY_MS),
+async function save(id: string): Promise<boolean> {
+  const entry = pending.get(id);
+  if (!entry) return true;
+  clearTimeout(entry.timer);
+  pending.delete(id);
+  const payload = payloadOf(entry.kind, id);
+  if (payload === null) return true;
+  try {
+    const meta = await backend().recordSave(entry.kind, id, payload, entry.touch);
+    useStore.setState((state) => {
+      const current = state.notes[id];
+      if (!current) return { saveState: progress() };
+      return { notes: { ...state.notes, [id]: { ...current, revision: meta.revision } }, saveState: progress() };
     });
-    set({ saveState: progress() });
+    return true;
+  } catch {
+    // Keep the edit queued; it is still safe in memory and is retried shortly.
+    const newer = pending.get(id);
+    if (newer) clearTimeout(newer.timer);
+    pending.set(id, {
+      kind: entry.kind,
+      touch: entry.touch || newer?.touch === true,
+      failed: true,
+      timer: setTimeout(() => void persist(id), RETRY_DELAY_MS),
+    });
+    useStore.setState({ saveState: 'error' });
+    return false;
   }
+}
 
+/** Saves a record's pending edit. One at a time for each, so an older state never lands on a newer one. */
+export function persist(id: string): Promise<boolean> {
+  const turn = (saving.get(id) ?? Promise.resolve(true)).then(() => save(id));
+  saving.set(id, turn);
+  void turn.then(() => saving.get(id) === turn && saving.delete(id));
+  return turn;
+}
+
+/** Saves a record shortly, once it stops changing. */
+export function schedule(kind: RecordKind, id: string, touch: boolean): void {
+  const existing = pending.get(id);
+  if (existing) clearTimeout(existing.timer);
+  pending.set(id, {
+    kind,
+    touch: touch || existing?.touch === true,
+    failed: false,
+    timer: setTimeout(() => void persist(id), SAVE_DELAY_MS),
+  });
+  useStore.setState({ saveState: progress() });
+}
+
+/** Forgets the pending edits of records that are gone for good. */
+export function forget(ids: Iterable<string>): void {
+  for (const id of ids) {
+    const entry = pending.get(id);
+    if (entry) clearTimeout(entry.timer);
+    pending.delete(id);
+  }
+  useStore.setState({ saveState: progress() });
+}
+
+/** Changes a book in memory and saves it shortly. */
+export function changeBook(id: string, change: (book: Book) => Partial<Book>, touch = true): void {
+  const { phase, books } = useStore.getState();
+  if (phase !== 'ready' || !books[id]) return;
+  const next = { ...books[id], ...change(books[id]), ...(touch ? { updatedAt: Date.now() } : {}) };
+  useStore.setState({ books: { ...books, [id]: next } });
+  schedule('book', id, touch);
+}
+
+/** Keeps the book's daily word counts right after its text or its order changed. */
+export function countWriting(bookId: string, writing: boolean): void {
+  const { books, notes, today } = useStore.getState();
+  const book = books[bookId];
+  if (!book) return;
+  const change = recordWriting(book, manuscriptWords(book.tree, notes), today, Date.now(), writing);
+  if (change) changeBook(bookId, () => change);
+}
+
+export const useStore = create<State>((set, get) => {
   // Something finishing after the vault was locked must not bring a note back into memory.
   const putNote = (note: Note) =>
     set((state) => (state.phase === 'ready' ? { notes: { ...state.notes, [note.id]: note } } : {}));
@@ -317,6 +399,8 @@ export const useStore = create<State>((set, get) => {
     phase: 'loading',
     notes: {},
     folders: [],
+    books: {},
+    entries: {},
     damaged: [],
     view: { kind: 'home' },
     selectedId: null,
@@ -327,6 +411,7 @@ export const useStore = create<State>((set, get) => {
     captureOpen: false,
     searchOpen: false,
     tourOpen: false,
+    keysOpen: false,
     draft: NO_DRAFT,
     today: dayKey(),
     saveState: 'saved',
@@ -343,10 +428,24 @@ export const useStore = create<State>((set, get) => {
     async enterWorkspace() {
       const workspace = await backend().workspaceLoad();
       const notes: Record<string, Note> = {};
-      for (const record of workspace.documents) notes[record.id] = toNote(record);
+      const books: Record<string, Book> = {};
+      for (const record of workspace.books) books[record.id] = toBook(record);
+      for (const record of workspace.documents) {
+        const note = toNote(record);
+        // A chapter whose book cannot be read is shown among the notes, so its text is never out of sight.
+        if (note.book && !books[note.book.bookId]) Object.assign(note, { lostBook: note.book, book: undefined });
+        notes[record.id] = note;
+      }
+      const items = Object.values(notes).filter(isItem).filter((item) => item.deletedAt === null);
+      for (const book of Object.values(books)) {
+        book.tree = reconcile(book.tree, items.filter((item) => item.book.bookId === book.id));
+      }
+      const entries = workspace.entries.map(toEntry).filter((entry) => entry !== null);
       set({
         phase: 'ready',
         notes,
+        books,
+        entries: Object.fromEntries(entries.map((entry) => [entry.id, entry])),
         folders: workspace.folders.map(toFolder),
         damaged: workspace.damaged,
         view: { kind: 'home' },
@@ -379,6 +478,8 @@ export const useStore = create<State>((set, get) => {
         phase: 'locked',
         notes: {},
         folders: [],
+        books: {},
+        entries: {},
         damaged: [],
         selectedId: null,
         besideId: null,
@@ -429,7 +530,8 @@ export const useStore = create<State>((set, get) => {
     openBeside(id) {
       const { selectedId, notes } = get();
       if (id && (id === selectedId || notes[id]?.deletedAt !== null)) return;
-      if (id && !selectedId) get().openNote(id);
+      // A chapter needs its book around it, so it opens there and never beside a note.
+      if (id && (!selectedId || notes[id].book || notes[selectedId]?.book)) get().openNote(id);
       else morph(() => set({ besideId: id, focused: false, searchOpen: false }));
     },
 
@@ -440,6 +542,10 @@ export const useStore = create<State>((set, get) => {
     openNote(id) {
       const note = get().notes[id];
       if (!note) return;
+      if (note.book) {
+        set({ view: { kind: 'book', id: note.book.bookId, tab: 'write' }, selectedId: id, besideId: null, searchOpen: false });
+        return;
+      }
       const view = get().view;
       const filter = note.deletedAt !== null ? ({ type: 'trash' } as const) : ({ type: 'all' } as const);
       const keepView = view.kind === 'notes' && (view.filter.type === 'trash') === (note.deletedAt !== null);
@@ -468,7 +574,7 @@ export const useStore = create<State>((set, get) => {
       return note;
     },
 
-    updateNote(id, patch, touch = true) {
+    updateNote(id, patch, touch = true, writing = touch) {
       const note = get().notes[id];
       if (!note || note.deletedAt !== null) return;
       const next: Note = { ...note, ...patch };
@@ -477,13 +583,14 @@ export const useStore = create<State>((set, get) => {
       // Filing a captured note takes it out of the inbox.
       if (patch.folderId) next.inbox = false;
       putNote(next);
-      schedule(id, touch);
+      schedule('document', id, touch);
+      if (patch.doc && next.book) countWriting(next.book.bookId, writing);
     },
 
     async trashNote(id) {
       handOver();
       await persist(id);
-      const deletedAt = await backend().documentTrash(id);
+      const deletedAt = await backend().recordTrash('document', id);
       const note = get().notes[id];
       if (note) putNote({ ...note, deletedAt });
       set((state) => ({
@@ -494,7 +601,7 @@ export const useStore = create<State>((set, get) => {
     },
 
     async restoreNote(id) {
-      await backend().documentRestore(id);
+      await backend().recordRestore('document', id);
       const note = get().notes[id];
       if (note) putNote({ ...note, deletedAt: null });
       get().showToast({ message: 'Note restored.', noteId: id });
@@ -503,7 +610,7 @@ export const useStore = create<State>((set, get) => {
     async purgeNotes(ids) {
       // The vault decides which images are still in use from what is saved, so save first.
       if (!(await get().flush())) throw new Error(`${UNSAVED}, so nothing was deleted.`);
-      await backend().documentsPurge(ids);
+      await backend().recordsPurge({ documents: ids });
       const gone = new Set(ids);
       set((state) => ({
         notes: Object.fromEntries(Object.entries(state.notes).filter(([id]) => !gone.has(id))),
@@ -541,7 +648,7 @@ export const useStore = create<State>((set, get) => {
       }
       for (const note of Object.values(get().notes).filter((item) => item.folderId === id)) {
         putNote({ ...note, folderId: folder.parentId });
-        schedule(note.id, false);
+        schedule('document', note.id, false);
       }
       // The folder goes last, once no saved note is in it any more.
       if (!(await get().flush())) throw new Error(`${UNSAVED}, so the folder is still there.`);
@@ -577,7 +684,7 @@ export const useStore = create<State>((set, get) => {
       // Keep what is there now first, so restoring can itself be undone from the history.
       if (!(await persist(id))) throw new Error(`${UNSAVED}, so the note stays as it is.`);
       await backend().versionSnapshot(id);
-      get().updateNote(id, { title: version.title, doc: version.doc });
+      get().updateNote(id, { title: version.title, doc: version.doc }, true, false);
       await persist(id);
       get().showToast({ message: 'Version restored.' });
     },
@@ -634,6 +741,15 @@ export const useStore = create<State>((set, get) => {
       applyAppearance(prefs);
     },
 
+    setTyping(typing) {
+      if (typing !== 'english') get().setPref('sinhala', typing);
+      get().setPref('typing', typing);
+    },
+
+    setKeysOpen(open) {
+      set({ keysOpen: open });
+    },
+
     // One of these is over the workspace at a time.
     setCaptureOpen(open) {
       if (open && get().locking) return;
@@ -672,9 +788,9 @@ setInterval(checkDay, DAY_CHECK_MS);
 window.addEventListener('focus', checkDay);
 document.addEventListener('visibilitychange', checkDay);
 
-/** Notes that are not in the trash, newest edit first. */
+/** Notes that are not in the trash, newest edit first. What belongs to a book stays in Book Studio. */
 export function liveNotes(notes: Record<string, Note>): Note[] {
   return Object.values(notes)
-    .filter((note) => note.deletedAt === null)
+    .filter((note) => note.deletedAt === null && !note.book)
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }

@@ -20,11 +20,17 @@ export function schemaExtensions(image: AnyExtension = Image): Extensions {
 
 const manager = new MarkdownManager({ extensions: schemaExtensions() });
 
-// The serializer escapes square brackets; note links must survive as [[Title]].
-const ESCAPED_WIKILINK = /\\\[\\\[([^\n]+?)\\\]\\\]/g;
+// The serializer escapes square brackets; note links must survive as [[Title]], citations as
+// [@key] and notes as ^[text]. Ahead of a round bracket or a colon they would be read back as a link.
+const ESCAPED_WIKILINK = /\\\[\\\[([^\n]+?)\\\]\\\](?!\()/g;
+const ESCAPED_MARK = /(\^|)\\\[(@?)([^\]\n]+?)\\\](?![(:])/g;
 
 export function toMarkdown(doc: JSONContent): string {
-  return manager.serialize(doc).replace(ESCAPED_WIKILINK, '[[$1]]').trimEnd();
+  return manager
+    .serialize(doc)
+    .replace(ESCAPED_WIKILINK, '[[$1]]')
+    .replace(ESCAPED_MARK, (whole, caret: string, at: string, inside: string) => (caret || at ? `${caret}[${at}${inside}]` : whole))
+    .trimEnd();
 }
 
 export function fromMarkdown(markdown: string): JSONContent {

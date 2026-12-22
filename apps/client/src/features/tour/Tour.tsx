@@ -3,9 +3,10 @@ import { GRAPH_LABEL } from '../../app/commands';
 import { useStore } from '../../app/store';
 import { Icon } from '../../components/Icon';
 import { Mark, MARK_PARTS } from '../../components/Mark';
-import { HUES } from '../../lib/colour';
+import { HUES, type Hue } from '../../lib/colour';
 import { useReturnFocus } from '../../lib/focus';
 import { captureKeys, spaced } from '../../lib/shortcut';
+import { Cover } from '../books/Cover';
 import type { GraphNode } from '../graph/data';
 import { GraphCanvas } from '../graph/GraphCanvas';
 import type { SceneMode } from '../graph/scene';
@@ -31,6 +32,12 @@ const NODES: GraphNode[] = Array.from({ length: 19 }, (_, index) => ({
 /** Quick capture while Nodara itself is in front. */
 const KEYS_INSIDE = 'Ctrl+Shift+N';
 
+const COVERS: { title: string; author: string; hue: Hue }[] = [
+  { title: 'The Ninth Crossing', author: 'A novel', hue: 'teal' },
+  { title: 'Salt, Law and Trade', author: 'A thesis', hue: 'blue' },
+  { title: 'What the River Kept', author: 'Poems', hue: 'orange' },
+];
+
 const STEPS: { title: string; body: string | ((keys: string | null) => string) }[] = [
   {
     title: 'Catch every thought',
@@ -50,6 +57,10 @@ const STEPS: { title: string; body: string | ((keys: string | null) => string) }
   {
     title: 'Get things done',
     body: 'Any checklist item in any note shows up in Tasks. Give it a day with /due and it takes its place in the calendar.',
+  },
+  {
+    title: 'Write a whole book',
+    body: 'Books keeps chapters, people, sources and a timeline together, then turns them into a printed book, an e-book or a Word file.',
   },
   {
     title: 'Private by design',
@@ -127,6 +138,17 @@ function Scene({ step, keys }: { step: number; keys: string | null }) {
             {task}
             <span className="spacer" />
             <span className="task-due">{day}</span>
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (step === 4) {
+    return (
+      <div className="tour-scene tour-covers">
+        {COVERS.map((cover, index) => (
+          <div key={cover.title} style={{ ['--i' as string]: index }}>
+            <Cover book={{ subtitle: '', cover: null, ...cover }} />
           </div>
         ))}
       </div>

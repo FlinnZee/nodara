@@ -1,18 +1,26 @@
 import { Placeholder } from '@tiptap/extensions';
-import { EditorContent, useEditor, useEditorState, type Editor, type JSONContent } from '@tiptap/react';
+import { EditorContent, useEditor, useEditorState, type ChainedCommands, type Editor, type JSONContent } from '@tiptap/react';
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useStore } from '../../app/store';
 import { Icon, type IconName } from '../../components/Icon';
+import { parseCitation } from '../../lib/book/cite';
 import { IMAGE_TYPES, storeImage } from '../../lib/images';
 import { schemaExtensions } from '../../lib/markdown';
 import { addDays, canLink, dayKey, displayTitle, messageOf, snippet } from '../../lib/text';
 import type { Note } from '../../lib/types';
+import { REACH, takeTyping, type Field } from '../../lib/typing';
 import { Suggest, type Suggestion } from './suggest';
 import { VaultImage } from './VaultImage';
 import { WikiLinks, type WikiLinkOptions } from './wikilinks';
 
 const PREVIEW_DELAY_MS = 320;
 const MAX_NOTES = 7;
+
+/** A source as the editor offers it. */
+export interface Citable {
+  key: string;
+  label: string;
+}
 
 interface RichPaneProps extends Pick<WikiLinkOptions, 'open'> {
   doc: JSONContent;
@@ -24,6 +32,9 @@ interface RichPaneProps extends Pick<WikiLinkOptions, 'open'> {
   onChange(doc: JSONContent): void;
   /** Rendered above the body, inside the same scrolling column. */
   header: ReactNode;
+  placeholder?: string;
+  /** The sources of a book. With them, citations and footnotes can be added. */
+  sources?: Citable[];
 }
 
 interface Choice {
@@ -56,6 +67,18 @@ function pickImages(editor: Editor): void {
 }
 
 const imageFiles = (list: FileList | undefined | null) => [...(list ?? [])].filter((file) => IMAGE_TYPES.includes(file.type));
+
+/** Starts a citation, or puts the caret inside a new footnote. */
+const startCitation = (chain: ChainedCommands) => chain.insertContent('[@').run();
+const startFootnote = (editor: Editor, at?: { from: number; to: number }) => {
+  const from = at?.from ?? editor.state.selection.to;
+  editor.chain().focus().insertContentAt(at ?? from, '^[]').setTextSelection(from + 2).run();
+};
+
+const BOOK_CHOICES: Choice[] = [
+  { label: 'Footnote', words: 'endnote note', hint: '^[ ]', run: startFootnote },
+  { label: 'Citation', words: 'source reference cite', hint: '[@', run: (editor, range) => startCitation(editor.chain().focus().deleteRange(range)) },
+];
 
 function blockChoices(): Choice[] {
   const today = dayKey();
@@ -99,10 +122,24 @@ function blockChoices(): Choice[] {
   ];
 }
 
-function choicesFor(suggestion: Suggestion, notes: Note[]): Choice[] {
+function choicesFor(suggestion: Suggestion, notes: Note[], sources: Citable[] | undefined): Choice[] {
   const query = suggestion.query.trim().toLowerCase();
+  if (suggestion.kind === 'cite') {
+    return (sources ?? [])
+      .filter(({ key, label }) => `${key} ${label}`.toLowerCase().includes(query))
+      .slice(0, MAX_NOTES)
+      .map(({ key, label }) => ({
+        label,
+        hint: key,
+        run: (editor, range) => {
+          const { parent, parentOffset } = editor.state.selection.$to;
+          const closed = parent.textBetween(parentOffset, Math.min(parent.content.size, parentOffset + 1), undefined, '\ufffc') === ']';
+          editor.chain().focus().insertContentAt(range, closed ? key : `${key}]`).run();
+        },
+      }));
+  }
   if (suggestion.kind === 'block') {
-    return blockChoices().filter((choice) => `${choice.label} ${choice.words ?? ''}`.toLowerCase().includes(query));
+    return [...(sources ? BOOK_CHOICES : []), ...blockChoices()].filter((choice) => `${choice.label} ${choice.words ?? ''}`.toLowerCase().includes(query));
   }
   const link = (title: string): Choice['run'] => (editor, range) =>
     editor.chain().focus().insertContentAt(range, `[[${title}]] `).run();
@@ -134,7 +171,7 @@ function SuggestMenu({ suggestion, choices, index, onPick, onHover }: {
       ref={list}
       className="suggest scroll"
       role="listbox"
-      aria-label={suggestion.kind === 'block' ? 'Insert' : 'Link to'}
+      aria-label={{ block: 'Insert', link: 'Link to', cite: 'Cite' }[suggestion.kind]}
       style={{
         left: Math.min(suggestion.left, window.innerWidth - 300),
         ...(above ? { bottom: window.innerHeight - suggestion.top + 6 } : { top: suggestion.bottom + 6 }),
@@ -167,7 +204,7 @@ interface Tool {
   run(): void;
 }
 
-function FormatBar({ editor }: { editor: Editor }) {
+function FormatBar({ editor, inBook }: { editor: Editor; inBook: boolean }) {
   const now = useEditorState({
     editor,
     selector: ({ editor: current }) => ({
@@ -202,6 +239,12 @@ function FormatBar({ editor }: { editor: Editor }) {
     { label: 'Link to a note', face: icon('link'), run: () => chain().insertContent('[[').run() },
     { label: 'Table', face: icon('table'), on: now.table, run: () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
     { label: 'Image', face: icon('image'), run: () => pickImages(editor) },
+    ...(inBook
+      ? [
+          { label: 'Footnote', face: icon('footnote'), run: () => startFootnote(editor) },
+          { label: 'Cite a source', face: icon('cite'), run: () => startCitation(chain()) },
+        ]
+      : []),
     { label: 'Undo (Ctrl Z)', face: icon('undo'), off: !now.canUndo, run: () => chain().undo().run() },
     { label: 'Redo (Ctrl Y)', face: icon('redo'), off: !now.canRedo, run: () => chain().redo().run() },
   ];
@@ -251,20 +294,39 @@ function withLastLine(doc: JSONContent): JSONContent {
   return blocks.at(-1)?.type === 'paragraph' ? doc : { ...doc, content: [...blocks, { type: 'paragraph' }] };
 }
 
+/** Lets Sinhala typing read and change the text at the editor's caret. */
+function typingField(editor: Editor): Field | null {
+  if (!editor.isEditable || !editor.state.selection.$from.parent.isTextblock) return null;
+  const { $from, from, to } = editor.state.selection;
+  return {
+    before: $from.parent.textBetween(Math.max(0, $from.parentOffset - REACH), $from.parentOffset, undefined, '\ufffc'),
+    selected: to > from,
+    apply: ({ remove, insert }) => {
+      const { state, view } = editor;
+      const edit = insert ? state.tr.insertText(insert, from - remove, to) : state.tr.delete(from - remove, to);
+      view.dispatch(edit.scrollIntoView());
+    },
+  };
+}
+
+const allCited = (inside: string, sources: Citable[]): boolean =>
+  parseCitation(inside).every(({ key }) => sources.some((source) => source.key.toLowerCase() === key.toLowerCase()));
+
 /** The rich-text view of a note. Mount with a `key` per note: content is read once. */
-export function RichPane({ doc, editable, notes, noteFor, onChange, open, header }: RichPaneProps) {
+export function RichPane({ doc, editable, notes, noteFor, onChange, open, header, placeholder, sources }: RichPaneProps) {
   const [suggestion, setSuggestion] = useState<Suggestion | null>(null);
   const [index, setIndex] = useState(0);
   const [preview, setPreview] = useState<{ title: string; note?: Note; left: number; top: number } | null>(null);
   const previewTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const choices = suggestion ? choicesFor(suggestion, notes) : [];
+  const choices = suggestion ? choicesFor(suggestion, notes, sources) : [];
 
   // The editor is created once; the latest callbacks are reached through this ref.
-  const handlers = useRef({ onChange, noteFor, open, onKey: (_key: string) => false as boolean });
+  const handlers = useRef({ onChange, noteFor, open, sources, onKey: (_key: string) => false as boolean });
   handlers.current = {
     onChange,
     noteFor,
     open,
+    sources,
     onKey: (key) => {
       if (!choices.length) return false;
       if (key === 'ArrowDown') setIndex((index + 1) % choices.length);
@@ -278,10 +340,11 @@ export function RichPane({ doc, editable, notes, noteFor, onChange, open, header
   const editor = useEditor({
     extensions: [
       ...schemaExtensions(VaultImage),
-      Placeholder.configure({ placeholder: 'Write, or type / for blocks and [[ to link a note' }),
+      Placeholder.configure({ placeholder: placeholder ?? 'Write, or type / for blocks and [[ to link a note' }),
       WikiLinks.configure({
         exists: (title) => handlers.current.noteFor(title) !== undefined,
         open: (title, beside) => handlers.current.open(title, beside),
+        ...(sources ? { cited: (inside: string) => allCited(inside, handlers.current.sources ?? []) } : {}),
       }),
       Suggest.configure({
         onChange: (next) => {
@@ -309,6 +372,7 @@ export function RichPane({ doc, editable, notes, noteFor, onChange, open, header
         return true;
       },
     },
+    onCreate: ({ editor: current }) => takeTyping(current.view.dom, () => typingField(current)),
     onUpdate: ({ editor: current }) => handlers.current.onChange(current.getJSON()),
   });
 
@@ -336,7 +400,7 @@ export function RichPane({ doc, editable, notes, noteFor, onChange, open, header
 
   return (
     <>
-      {editable && <FormatBar editor={editor} />}
+      {editable && <FormatBar editor={editor} inBook={sources !== undefined} />}
       <div className="sheet-scroll scroll" onScroll={() => setPreview(null)}>
         <div className="sheet-column">
           {header}

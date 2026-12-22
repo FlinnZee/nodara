@@ -30,7 +30,7 @@ export function Segmented<T extends string>({ label, value, options, onChange, c
 
   return (
     <div ref={root} className={`segmented${className ? ` ${className}` : ''}`} role="group" aria-label={label}>
-      <i aria-hidden="true" />
+      {options.some((option) => option.value === value) && <i aria-hidden="true" />}
       {options.map((option) => (
         <button key={option.value} type="button" aria-pressed={option.value === value} onClick={() => onChange(option.value)}>
           {option.label}

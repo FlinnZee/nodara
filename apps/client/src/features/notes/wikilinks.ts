@@ -4,6 +4,7 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { dayKey, dueLabel } from '../../lib/text';
 
 const WIKILINK = /\[\[([^[\]\n]+)\]\]/g;
+const BOOK_MARK = /\[@([^\]\n]+)\]|\^\[([^\]\n]+)\]/g;
 const DUE = /@(\d{4}-\d{2}-\d{2})\b/g;
 
 export interface WikiLinkOptions {
@@ -11,6 +12,8 @@ export interface WikiLinkOptions {
   exists(title: string): boolean;
   /** Opens the note with this title, creating it when missing. */
   open(title: string, beside: boolean): void;
+  /** In a book: whether every source a citation names exists. Without it, citations are plain text. */
+  cited?(inside: string): boolean;
 }
 
 /**
@@ -47,6 +50,11 @@ export const WikiLinks = Extension.create<WikiLinkOptions>({
                   Decoration.inline(from, from + 2, { class: 'bracket' }),
                   Decoration.inline(to - 2, to, { class: 'bracket' }),
                 );
+              }
+              for (const match of options.cited ? node.text.matchAll(BOOK_MARK) : []) {
+                const from = position + match.index;
+                const known = match[1] === undefined || options.cited!(match[1]);
+                decorations.push(Decoration.inline(from, from + match[0].length, { class: match[1] === undefined ? 'footnote' : known ? 'cite' : 'cite is-missing' }));
               }
               for (const match of node.text.matchAll(DUE)) {
                 const from = position + match.index;

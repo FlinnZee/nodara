@@ -23,13 +23,16 @@ pub const MIN_PASSWORD_CHARS: usize = 8;
 const VERSION_INTERVAL_MS: i64 = 10 * 60 * 1000;
 const MAX_VERSIONS: usize = 60;
 pub const MAX_ATTACHMENT_BYTES: usize = 25 * 1024 * 1024;
-/// How long an image no note shows is left alone. Undo can still bring back one removed just now.
+/// How long an attachment nothing shows is left alone. Undo can still bring back one removed just now.
 const LOOSE_IMAGE_MS: i64 = 24 * 60 * 60 * 1000;
-/// How a document refers to an image: this, then the image's id.
+/// How a record refers to an attachment: this, then the attachment's id.
 const IMAGE_REFERENCE: &[u8] = b"nodara-image:";
 /// Set while the vault is exactly what a backup brought in.
 const UNTOUCHED_SETTING: &str = "vault.untouched";
-const IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+/// PDFs are the papers and scans kept with a book's sources.
+const ATTACHMENT_TYPES: [&str; 5] = ["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf"];
+/// Every table whose records can show an attachment.
+const SHOWING: [Table; 3] = [Table::Documents, Table::Books, Table::BookEntries];
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -225,29 +228,30 @@ impl Vault {
         self.database.purge_folder(id)
     }
 
-    /// Deletes documents for good, with their versions and the images that no
-    /// other document or version shows.
-    pub fn purge_documents(&mut self, ids: &[String], now: i64) -> Result<()> {
+    /// Deletes records for good, with their versions and the attachments that nothing else shows.
+    pub fn purge(&mut self, records: &[(Table, &str)], now: i64) -> Result<()> {
         let key = self.key()?;
-        let going: HashSet<&str> = ids.iter().map(String::as_str).collect();
+        let going: HashSet<&str> = records.iter().map(|(_, id)| *id).collect();
         let mut going_images = HashSet::new();
         let mut kept_images = HashSet::new();
         let mut unreadable = false;
-        let mut look = |document_id: &str, plain: Option<Zeroizing<Vec<u8>>>| match plain {
-            Some(plain) if going.contains(document_id) => collect_images(&plain, &mut going_images),
+        let mut look = |id: &str, plain: Option<Zeroizing<Vec<u8>>>| match plain {
+            Some(plain) if going.contains(id) => collect_images(&plain, &mut going_images),
             Some(plain) => collect_images(&plain, &mut kept_images),
-            None => unreadable |= !going.contains(document_id),
+            None => unreadable |= !going.contains(id),
         };
-        for stored in self.database.records(Table::Documents)? {
-            let aad = record_aad(Table::Documents, &stored.id);
-            look(&stored.id, crypto::open(key, &aad, &stored.nonce, &stored.ciphertext));
+        for table in SHOWING {
+            for stored in self.database.records(table)? {
+                let aad = record_aad(table, &stored.id);
+                look(&stored.id, crypto::open(key, &aad, &stored.nonce, &stored.ciphertext));
+            }
         }
         self.database.each_version(|document_id, stored| {
             let aad = version_aad(document_id, stored.saved_at);
             look(document_id, crypto::open(key, &aad, &stored.nonce, &stored.ciphertext));
         })?;
 
-        // A damaged note may show any image, so while there is one every image stays.
+        // A damaged record may show any image, so while there is one every image stays.
         let images: Vec<String> = if unreadable {
             Vec::new()
         } else {
@@ -260,7 +264,7 @@ impl Vault {
                 .collect()
         };
         self.touch()?;
-        self.database.purge_documents(ids, &images)
+        self.database.purge(records, &images)
     }
 
     /// Before an edit replaces a document, keeps its stored state as a version,
@@ -325,13 +329,13 @@ impl Vault {
     pub fn save_attachment(&self, id: &str, media_type: &str, bytes: &[u8], now: i64) -> Result<()> {
         let key = self.key()?;
         check_id(id)?;
-        if !IMAGE_TYPES.contains(&media_type) {
-            return Err(Error::Invalid("Use a PNG, JPEG, GIF or WebP image.".into()));
+        if !ATTACHMENT_TYPES.contains(&media_type) {
+            return Err(Error::Invalid("Use a PNG, JPEG, GIF or WebP image, or a PDF.".into()));
         }
         if bytes.is_empty() || bytes.len() > MAX_ATTACHMENT_BYTES {
-            return Err(Error::Invalid("Images can be up to 25 MB.".into()));
+            return Err(Error::Invalid("Images and PDFs can be up to 25 MB.".into()));
         }
-        // The type is sealed with the image: one length byte, the type, then the data.
+        // The type is sealed with the file: one length byte, the type, then the data.
         let mut plain = Zeroizing::new(Vec::with_capacity(1 + media_type.len() + bytes.len()));
         plain.push(media_type.len() as u8);
         plain.extend_from_slice(media_type.as_bytes());
@@ -343,7 +347,7 @@ impl Vault {
 
     pub fn attachment(&self, id: &str) -> Result<Attachment> {
         let key = self.key()?;
-        let missing = || Error::Invalid("This image is not in the vault.".into());
+        let missing = || Error::Invalid("This file is not in the vault.".into());
         let (nonce, ciphertext) = self.database.attachment(id)?.ok_or_else(missing)?;
         let plain = crypto::open(key, &attachment_aad(id), &nonce, &ciphertext).ok_or(Error::Crypto)?;
         let (length, rest) = plain.split_first().ok_or(Error::Crypto)?;
@@ -385,7 +389,7 @@ fn attachment_aad(id: &str) -> Vec<u8> {
     format!("nodara:v1:attachments:{id}").into_bytes()
 }
 
-/// Adds the ids of the images a serialized document refers to.
+/// Adds the ids of the attachments a serialized record refers to.
 fn collect_images(plain: &[u8], found: &mut HashSet<String>) {
     let mut rest = plain;
     while let Some(at) = rest.windows(IMAGE_REFERENCE.len()).position(|window| window == IMAGE_REFERENCE) {
@@ -473,7 +477,7 @@ mod tests {
         let sealed = vault.database().records(Table::Documents).unwrap()[0].ciphertext.clone();
         let old = vault.database().vault().unwrap().unwrap().password_wrap;
         vault.change_password("a long password", "another long one").unwrap();
-        vault.purge_documents(&["n".to_string()], 3).unwrap();
+        vault.purge(&[(Table::Documents, "n")], 3).unwrap();
         let file = std::fs::read(dir.path().join("nodara.db")).unwrap();
         assert!(!holds(&file, &old), "the old password must not open a copy of the file");
         assert!(!holds(&file, &sealed));
@@ -561,7 +565,7 @@ mod tests {
         let kept: Vec<_> = kept.iter().map(|version| version.payload["title"].as_str().unwrap()).collect();
         assert_eq!(kept, vec!["21", "10"]);
 
-        vault.purge_documents(&["a".to_string()], 62 * minute).unwrap();
+        vault.purge(&[(Table::Documents, "a")], 62 * minute).unwrap();
         assert!(vault.versions("a").unwrap().is_empty());
         vault.lock();
         assert!(matches!(vault.versions("a"), Err(Error::Locked)));
@@ -656,12 +660,38 @@ mod tests {
             ids.sort();
             ids
         };
-        vault.purge_documents(&["going".to_string()], 3).unwrap();
+        vault.purge(&[(Table::Documents, "going")], 3).unwrap();
         assert_eq!(left(&vault), vec!["elsewhere", "loose", "shared"]);
 
         // Later, a purge also clears the image that no note ever kept.
-        vault.purge_documents(&[], LOOSE_IMAGE_MS * 2).unwrap();
+        vault.purge(&[], LOOSE_IMAGE_MS * 2).unwrap();
         assert_eq!(left(&vault), vec!["elsewhere", "shared"]);
+    }
+
+    #[test]
+    fn deleting_a_book_keeps_what_other_books_show() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut vault = new_vault(&dir);
+        vault.create("a long password", crypto::test_params(), 0).unwrap();
+        for id in ["cover", "portrait", "map"] {
+            vault.save_attachment(id, "image/png", b"pixels", 1).unwrap();
+        }
+        vault.save_attachment("paper", "application/pdf", b"%PDF-", 1).unwrap();
+        let show = |image: &str| json!({ "image": format!("nodara-image:{image}") });
+        vault.save(Table::Books, "going", &show("cover"), 1, true).unwrap();
+        vault.save(Table::BookEntries, "person", &show("portrait"), 1, true).unwrap();
+        vault.save(Table::Documents, "scene", &show("map"), 1, true).unwrap();
+        vault.save(Table::Books, "staying", &show("map"), 1, true).unwrap();
+        vault.save(Table::BookEntries, "source", &show("paper"), 1, true).unwrap();
+        let book = [(Table::Books, "going"), (Table::BookEntries, "person"), (Table::Documents, "scene")];
+        vault.purge(&book, 2).unwrap();
+        assert!(vault.attachment("cover").is_err());
+        assert!(vault.attachment("portrait").is_err());
+        assert!(vault.attachment("map").is_ok());
+        assert!(vault.attachment("paper").is_ok());
+        assert_eq!(vault.load(Table::Books).unwrap().0.len(), 1);
+        assert_eq!(vault.load(Table::BookEntries).unwrap().0.len(), 1);
+        assert!(vault.load(Table::Documents).unwrap().0.is_empty());
     }
 
     #[test]
@@ -672,7 +702,7 @@ mod tests {
         vault.save_attachment("own", "image/png", b"pixels", 1).unwrap();
         vault.save(Table::Documents, "going", &json!({ "src": "nodara-image:own" }), 1, true).unwrap();
         vault.database().put_record(Table::Documents, "broken", 1, b"n", b"not sealed", 1, true).unwrap();
-        vault.purge_documents(&["going".to_string()], 2).unwrap();
+        vault.purge(&[(Table::Documents, "going")], 2).unwrap();
         assert!(vault.attachment("own").is_ok());
     }
 

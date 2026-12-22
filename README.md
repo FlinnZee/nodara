@@ -2,11 +2,15 @@
 
 Your Ideas. Your Universe.
 
-A private, offline-first workspace for notes and connected ideas. Created and developed by TK NiRMAL.
+A private workspace for notes, connected ideas and whole books, encrypted on your own computer.
+Created and developed by TK NiRMAL.
 
-This repository holds the Windows release, version 0.3.0.
+**[Download for Windows](https://github.com/FlinnZee/nodara/releases/latest)** (Windows 10 or 11, 64-bit)
 
-## What is built
+The installer is not code-signed yet, so Windows SmartScreen may warn about it the first time:
+choose More info, then Run anyway. After that, Nodara keeps itself up to date.
+
+## What it does
 
 - Encrypted local vault: password setup, unlock, lock, password change, and a one-time recovery key.
 - Notes with a rich-text editor (headings, lists, checklists, tables, quotes, code, images) and a
@@ -19,6 +23,15 @@ This repository holds the Windows release, version 0.3.0.
   Clusters (one circle for each folder or tag), Radial (rings around one note), Mind map (branches
   that fold) and Timeline (by the day of the last edit). Find a note in the map, drag notes, zoom,
   and colour by folder or tag.
+- Books (Ctrl 6): a place to write a whole book.
+  - A binder with front matter, parts, chapters, scenes and back matter, a corkboard and an outline.
+  - People, places and a timeline, linked to the chapters they appear in.
+  - Sources, citations typed as `[@key]`, footnotes, and a bibliography in APA, MLA, Chicago or IEEE.
+  - Word targets, a record of each writing day, and kept drafts of every chapter.
+  - Finished books as a print-ready PDF, a Word file, an EPUB, Markdown or plain text, with a preview
+    and a list of things to check first.
+- Sinhala typing everywhere in the app, by sound or on the Wijesekara layout. Ctrl Space changes
+  between Sinhala and English. No keyboard has to be set up in Windows.
 - Tasks: every checklist item in every note on one page, grouped by due date.
 - Calendar: notes by the day they were last edited, due tasks, and one daily note for each day.
 - Folders (nested, each with a colour), tags, favorites, inbox, daily notes, trash with restore and permanent delete.
@@ -30,13 +43,14 @@ This repository holds the Windows release, version 0.3.0.
 - Five colour themes (Marine, Bordeaux, Cobalt, Saffron, Mist), each in light and dark; three note
   typefaces, comfortable and compact density, three editor widths. Motion is switched off when
   Windows asks for reduced motion.
+- Updates that arrive by themselves, signed and checked before they are installed. A switch turns
+  this off.
 - A welcome tour and a short guide of linked notes after vault setup. Settings, About replays the tour.
 
 ## What is not built yet
 
-Accounts, cloud sync, multi-device, Book Studio, math, attachments other than images, auto-update,
-recovery-key rotation, and every platform other than Windows.
-See [docs/limitations.md](docs/limitations.md).
+Accounts, cloud sync, multi-device, math, attachments other than images in notes, recovery-key
+rotation, code signing, an interface in Sinhala, and every platform other than Windows. See [docs/limitations.md](docs/limitations.md).
 
 ## Build
 
@@ -50,7 +64,7 @@ pnpm --filter @nodara/client tauri build
 Output:
 
 - `apps/client/src-tauri/target/release/nodara.exe`
-- `apps/client/src-tauri/target/release/bundle/nsis/Nodara_0.3.0_x64-setup.exe`
+- `apps/client/src-tauri/target/release/bundle/nsis/Nodara_0.4.0_x64-setup.exe`
 
 ## Develop and test
 
@@ -65,6 +79,21 @@ cargo test --lib --manifest-path apps/client/src-tauri/Cargo.toml
 fixture with sample notes. That fixture exists only for design work, is loaded only in development,
 and is never part of a release build.
 
+## Release
+
+1. Set the version in `package.json`, `apps/client/package.json` and `Cargo.toml`, and describe it in
+   `CHANGELOG.md`.
+2. Commit, push, then run:
+
+```powershell
+$env:NODARA_SIGNING_KEY = "path\to\the\private.key"
+node scripts/release.mjs --publish
+```
+
+This builds the installer, signs it and publishes it with `latest.json`, the file installed copies
+read to find a new version. They accept only installers signed with the private half of the key in
+`tauri.conf.json`. Without `--publish` everything stays in `dist-release`.
+
 ## Brand assets
 
 `node scripts/build-brand.mjs` regenerates every logo file in `assets/brand` from one geometry
@@ -75,3 +104,4 @@ definition. The mark is a hexagonal lattice of nodes: one centre, six inner, six
 - [docs/architecture.md](docs/architecture.md)
 - [docs/security.md](docs/security.md)
 - [docs/limitations.md](docs/limitations.md)
+- [CHANGELOG.md](CHANGELOG.md)

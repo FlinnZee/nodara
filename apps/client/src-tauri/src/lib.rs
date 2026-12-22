@@ -2,6 +2,8 @@ mod commands;
 mod crypto;
 mod database;
 mod error;
+mod print;
+mod update;
 mod vault;
 
 use tauri::{AppHandle, Manager};
@@ -10,6 +12,7 @@ use tauri_plugin_global_shortcut::ShortcutState;
 use commands::{AppState, OpenFailure};
 use database::Database;
 use error::Error;
+use update::Updates;
 use vault::Vault;
 
 /// Opens the vault's file, or says in words for the person why it cannot be opened.
@@ -36,6 +39,8 @@ pub fn run() {
             commands::show_main_window(app);
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(Updates::default())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
@@ -67,9 +72,9 @@ pub fn run() {
             commands::vault_lock,
             commands::workspace_load,
             commands::record_save,
-            commands::document_trash,
-            commands::document_restore,
-            commands::documents_purge,
+            commands::record_trash,
+            commands::record_restore,
+            commands::records_purge,
             commands::folder_purge,
             commands::version_list,
             commands::version_snapshot,
@@ -80,8 +85,13 @@ pub fn run() {
             commands::export_write,
             commands::import_read,
             commands::text_file_save,
+            commands::book_file_save,
+            commands::book_pdf,
             commands::capture_shortcut,
             commands::capture_shortcut_set,
+            update::update_check,
+            update::update_download,
+            update::update_install,
         ])
         .run(tauri::generate_context!())
         .expect("Nodara could not start");

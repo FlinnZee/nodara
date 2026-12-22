@@ -52,18 +52,39 @@ export function parseQuery(input: string): ParsedQuery {
   return query;
 }
 
-function snippetFor(text: string, term: string): Snippet | null {
-  const at = text.toLowerCase().indexOf(term);
-  if (at < 0) return null;
+/** Matches a term in any case, with or without the invisible joiners Sinhala letters are typed with. */
+export function patternFor(term: string): RegExp {
+  const letters = Array.from(term.normalize().replace(/[\u200c\u200d]/g, ''));
+  return new RegExp(letters.map((letter) => letter.replace(/[\\^$.*+?()[\]{}|/]/, '\\$&')).join('[\\u200c\\u200d]*'), 'iu');
+}
+
+function snippetFor(text: string, pattern: RegExp): Snippet | null {
+  const found = pattern.exec(text);
+  if (!found) return null;
+  const at = found.index;
+  const past = at + found[0].length;
   const line = text.lastIndexOf('\n', at) + 1;
   const start = Math.max(line, at - 48);
   const lineEnd = text.indexOf('\n', at);
-  const end = Math.min(lineEnd < 0 ? text.length : lineEnd, at + term.length + 96);
+  const end = Math.min(lineEnd < 0 ? text.length : lineEnd, past + 96);
   return {
     before: (start > line ? '…' : '') + text.slice(start, at),
-    match: text.slice(at, at + term.length),
-    after: text.slice(at + term.length, end) + (end < text.length && end !== lineEnd ? '…' : ''),
+    match: found[0],
+    after: text.slice(past, end) + (end < text.length && end !== lineEnd ? '…' : ''),
   };
+}
+
+/** How well a title and text match, or null when a term is in neither. Titles count most. */
+export function matchText(patterns: RegExp[], title: string, text: string, tags: string[] = []): Pick<SearchHit, 'score' | 'snippet'> | null {
+  let score = 0;
+  for (const pattern of patterns) {
+    const at = title.search(pattern);
+    const inBody = pattern.test(text);
+    if (at < 0 && !inBody && !tags.some((tag) => pattern.test(tag))) return null;
+    if (at >= 0) score += at === 0 ? 15 : 10;
+    if (inBody) score += 1;
+  }
+  return { score, snippet: patterns.map((pattern) => snippetFor(readable(text), pattern)).find(Boolean) ?? null };
 }
 
 /** Searches live notes. Every term and filter must match; title matches rank first. */
@@ -78,6 +99,7 @@ export function searchNotes(notes: Note[], folders: Folder[], input: string, now
       ? null
       : new Set(folders.filter((f) => f.name.toLowerCase().includes(query.folder!)).map((f) => f.id));
 
+  const patterns = query.terms.map(patternFor);
   const hits: SearchHit[] = [];
   for (const note of notes) {
     if (note.deletedAt !== null) continue;
@@ -88,23 +110,8 @@ export function searchNotes(notes: Note[], folders: Folder[], input: string, now
     const tags = note.tags.map((tag) => tag.toLowerCase());
     if (!query.tags.every((tag) => tags.includes(tag))) continue;
 
-    const title = displayTitle(note).toLowerCase();
-    const body = note.text.toLowerCase();
-    let score = 0;
-    let matched = true;
-    for (const term of query.terms) {
-      const inTitle = title.includes(term);
-      const inBody = body.includes(term);
-      if (!inTitle && !inBody && !tags.some((tag) => tag.includes(term))) {
-        matched = false;
-        break;
-      }
-      if (inTitle) score += title.startsWith(term) ? 15 : 10;
-      if (inBody) score += 1;
-    }
-    if (!matched) continue;
-    const snippet = query.terms.map((term) => snippetFor(readable(note.text), term)).find(Boolean) ?? null;
-    hits.push({ note, snippet, score });
+    const found = matchText(patterns, displayTitle(note), note.text, tags);
+    if (found) hits.push({ note, ...found });
   }
   return hits.sort((a, b) => b.score - a.score || b.note.updatedAt - a.note.updatedAt);
 }

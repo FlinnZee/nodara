@@ -1,16 +1,36 @@
 # Limitations of this release
 
-Version 0.3.0, Windows only.
+Version 0.4.0, Windows only.
 
 ## Not built
 
-- Accounts, cloud sync, multi-device, sharing.
-- Book Studio.
-- Math, and attachments other than images.
+- Accounts, cloud sync, multi-device, sharing, and writing a book together with others.
+- Math, and attachments other than images in notes. Sources in a book take PDF files too.
 - Repeating tasks and reminders. A due date is shown in Tasks and Calendar; nothing notifies you.
-- Automatic updates and code signing. Windows SmartScreen will warn about the unsigned installer.
+- Code signing. Windows SmartScreen may warn about the installer when it is downloaded by hand.
 - Recovery-key rotation.
+- An interface in Sinhala. Sinhala can be typed and read everywhere, but menus are in English.
 - macOS, Linux, Android, iOS and web builds.
+
+## Books
+
+- Files for print are RGB PDFs with embedded fonts, without bleed or crop marks. A printer who asks
+  for PDF/X or CMYK needs a conversion.
+- The cover goes into the EPUB. It is not part of the PDF, because printers take it as a file of its
+  own.
+- In Word, the page numbers in the contents appear after Update Field.
+- Citation styles cover books, chapters, articles, websites, interviews and documents. Unusual
+  sources may need a correction by hand.
+- Footnotes and citations are written with marks in the text, `^[…]` and `[@key]`.
+- Books can be exported but not imported.
+
+## Sinhala typing
+
+- Typing by sound follows the common spellings of Sinhala words in Latin letters. The chart under
+  Settings, Sinhala shows every letter. It does not guess words or correct them.
+- Passwords are always typed as Windows has them.
+- A few physical keys sit elsewhere on keyboards that are not US English. The Wijesekara layout goes
+  by the position of the key.
 
 ## Known rough edges
 
@@ -26,20 +46,23 @@ Version 0.3.0, Windows only.
   since the last backup was opened. It does not merge into a vault.
 - Backups are made by hand. Nothing schedules them.
 - The password meter in setup is a rough guide from length and variety, not a measured strength.
+- After an update Nodara opens on the lock screen, because the password is never stored.
 
 ## Verified
 
-- Rust unit tests: 33 passing (cryptography, database, migration from the first release, vault,
-  versions, images, backup and restore, export path safety).
-- Interface unit tests: 69 passing (saving and locking, text, Markdown round trip, links, search,
-  tasks, diff, export, graph data and layouts).
-- The interface was reviewed in a browser against sample notes, in light and dark, down to the
-  minimum window size.
-- The release build was driven on Windows 11 from outside, as a person would use it: first start,
-  recovery key, a vault made by 0.2.0 opened and edited, typing right before closing and locking,
-  images up to 25 MB, earlier versions, permanent delete, backup and restore with damaged files, a
-  wrong password, the window buttons, a second launch, and a broken database file. The interface
-  asked for nothing outside the app during these runs.
+- Rust unit tests: 34 passing (cryptography, database, migrations, vault, versions, images, backup
+  and restore, export path safety).
+- Interface unit tests: 159 passing (saving and locking, text, Markdown round trip, links, search,
+  tasks, export, graph, books and their formats, citations, Sinhala typing, updates).
+- The release build was driven on Windows 11 from outside, as a person would use it: a vault made by
+  0.3.0 opened, a book written in Sinhala by sound and on the Wijesekara layout, a sample book turned
+  into every format, a PDF kept with a source, deleted chapters brought back, and the whole vault
+  exported.
+- The installer and updates were tried with a copy of Nodara under another name and a local server:
+  an update installed by Restart now, when closing, and by itself on the lock screen, with the last
+  words saved; a changed installer and an old one under a new number refused; and no second try by
+  itself after an update that did not take.
+- The Word file passes validation against the Office Open XML schema.
 
-Not verified: the installer itself has been built but not run. Nor have Windows 10, screen readers,
-several monitors, vaults with thousands of notes or a computer without WebView2 been tried.
+Not verified: how the Word file looks in Word, the EPUB in e-book shops' own checkers, Windows 10,
+screen readers, several monitors, vaults with thousands of notes, or a computer without WebView2.

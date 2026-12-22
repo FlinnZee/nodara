@@ -20,6 +20,12 @@ pub enum Error {
     DamagedBackup,
     #[error("{0}")]
     Invalid(String),
+    #[error("Nodara could not reach GitHub. Check the internet connection and try again.")]
+    Unreachable,
+    #[error("The download was not signed by Nodara's own key, so it was thrown away.")]
+    UntrustedUpdate,
+    #[error("The update failed: {0}")]
+    Update(String),
     #[error("Encryption failed.")]
     Crypto,
     #[error("Storage error: {0}")]
@@ -31,6 +37,21 @@ pub enum Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+impl From<tauri_plugin_updater::Error> for Error {
+    fn from(error: tauri_plugin_updater::Error) -> Self {
+        use tauri_plugin_updater::Error as Cause;
+        match error {
+            Cause::Reqwest(_) | Cause::Network(_) | Cause::ReleaseNotFound => Self::Unreachable,
+            Cause::Minisign(_)
+            | Cause::SignatureUtf8(_)
+            | Cause::Base64(_)
+            | Cause::SignedVersionMismatch { .. }
+            | Cause::MissingSignedVersion => Self::UntrustedUpdate,
+            other => Self::Update(other.to_string()),
+        }
+    }
+}
 
 // Commands return errors to the webview as their display text.
 impl Serialize for Error {

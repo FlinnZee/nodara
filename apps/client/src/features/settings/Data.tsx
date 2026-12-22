@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { allBookFiles } from '../../app/bookExport';
 import { finishFirst, liveNotes, useStore } from '../../app/store';
 import { backend, BACKUP_FILE } from '../../lib/backend';
 import { exportJson, exportMarkdown, imageFiles } from '../../lib/export';
@@ -22,6 +23,8 @@ export function Data() {
   const [error, setError] = useState('');
   const [report, setReport] = useState<{ imported: number; skipped: { name: string; reason: string }[] } | null>(null);
   const live = liveNotes(notes);
+  const books = Object.values(useStore((state) => state.books)).filter((book) => book.deletedAt === null);
+  const nothing = live.length === 0 && books.length === 0;
 
   const run = async (task: () => Promise<void>) => {
     setBusy(true);
@@ -49,8 +52,11 @@ export function Data() {
       const directory = await backend().pickFolder();
       if (!directory) return;
       const root = `Nodara export ${exportStamp()}`;
-      const images = await imageFiles(live);
-      const files = format === 'json' ? exportJson(root, live, folders, images) : exportMarkdown(root, live, folders, images);
+      const { entries, notes: all } = useStore.getState();
+      const shelf = Object.values(all).filter((note) => note.deletedAt === null && note.book && books.some((book) => book.id === note.book!.bookId));
+      const images = await imageFiles([...live, ...shelf], Object.values(entries).filter((entry) => books.some((book) => book.id === entry.bookId)));
+      const own = format === 'json' ? exportJson(root, live, folders, images) : exportMarkdown(root, live, folders, images);
+      const files = [...own, ...allBookFiles(root, images)];
       const written = await finishFirst(backend().exportWrite(directory, files));
       const lost = images.missing ? ` ${plural(images.missing, 'image')} could not be read and stayed out.` : '';
       setExported(`${plural(written, 'file')} written to “${root}” in the folder you chose.${lost}`);
@@ -73,7 +79,7 @@ export function Data() {
       {error && <p className="error">{error}</p>}
       <Section
         title="Backup"
-        about="One encrypted file with every note, image, folder and earlier version. It opens with the password it was made with."
+        about="One encrypted file with every note, book, image, folder and earlier version. It opens with the password it was made with."
       >
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void backUp()}>
           Save a backup
@@ -86,10 +92,11 @@ export function Data() {
         about="Plain files that other apps can read. They are not encrypted, and notes in the trash stay out."
       >
         <div className="button-row">
-          <button type="button" className="btn" disabled={busy || live.length === 0} onClick={() => void exportAll('markdown')}>
-            Export {plural(live.length, 'note')} as Markdown
+          <button type="button" className="btn" disabled={busy || nothing} onClick={() => void exportAll('markdown')}>
+            Export {plural(live.length, 'note')}
+            {books.length > 0 && ` and ${plural(books.length, 'book')}`} as Markdown
           </button>
-          <button type="button" className="btn" disabled={busy || live.length === 0} onClick={() => void exportAll('json')}>
+          <button type="button" className="btn" disabled={busy || nothing} onClick={() => void exportAll('json')}>
             Export as JSON
           </button>
         </div>

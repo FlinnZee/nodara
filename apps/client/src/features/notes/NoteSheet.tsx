@@ -5,6 +5,7 @@ import { Pop } from '../../components/Pop';
 import { Segmented } from '../../components/Segmented';
 import { backend } from '../../lib/backend';
 import { folderHue, hueClass, hueFor } from '../../lib/colour';
+import { toTextOnEnter } from '../../lib/focus';
 import { indexTitles, type LinkGraph } from '../../lib/graph';
 import { displayTitle, formatDateTime, plural, wordCount } from '../../lib/text';
 import type { EditorWidth, Folder, Note } from '../../lib/types';
@@ -97,6 +98,7 @@ export function NoteSheet({ note, folders, graph, live, beside = false }: SheetP
         readOnly={trashed}
         value={note.title}
         onChange={(event) => updateNote(note.id, { title: event.target.value })}
+        onKeyDown={toTextOnEnter}
       />
       <div className="tags">
         {note.tags.map((tag) => (
@@ -237,7 +239,7 @@ export function NoteSheet({ note, folders, graph, live, beside = false }: SheetP
                 <Icon name="focus" />
               </button>
               {!hasBeside && (
-                <button type="button" className="icon-btn" title="Outline and links" aria-label="Outline and links" aria-pressed={details} onClick={() => setPref('inspector', !details)}>
+                <button type="button" className="icon-btn is-mirrored" title="Outline and links" aria-label="Outline and links" aria-pressed={details} onClick={() => setPref('inspector', !details)}>
                   <Icon name="details" />
                 </button>
               )}
