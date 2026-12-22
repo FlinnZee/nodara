@@ -1,15 +1,22 @@
 import { create } from 'zustand';
 import { backend } from '../lib/backend';
-import { dayKey, docFromText, emptyDoc, longDate, newId, plainText } from '../lib/text';
+import { folderHue, HUES, type Hue } from '../lib/colour';
+import { forgetImages } from '../lib/images';
+import { morph } from '../lib/motion';
+import { appendTask, setTaskDone, setTaskDue, type Task } from '../lib/tasks';
+import { dateOf, dayKey, docFromText, emptyDoc, longDate, messageOf, newId, plainText } from '../lib/text';
 import type {
-  Accent,
+  AutoLock,
   Density,
   EditorWidth,
+  Face,
   Folder,
   FolderPayload,
   GraphMode,
   Note,
   NotePayload,
+  NoteVersion,
+  Palette,
   RawRecord,
   Theme,
   View,
@@ -21,17 +28,30 @@ type SaveState = 'saved' | 'saving' | 'error';
 
 export interface Prefs {
   theme: Theme;
-  accent: Accent;
+  palette: Palette;
+  face: Face;
   density: Density;
   editorWidth: EditorWidth;
   inspector: boolean;
   sort: SortOrder;
   graphMode: GraphMode;
+  autoLock: AutoLock;
 }
 
 interface Toast {
   message: string;
   noteId?: string;
+  undo?(): void;
+  /** Stays longer, because something did not happen. */
+  failed?: boolean;
+}
+
+/** A thought being typed. Home and quick capture share it, so closing either one loses nothing. */
+interface Draft {
+  title: string;
+  text: string;
+  /** As typed: words parted by spaces or commas. */
+  tags: string;
 }
 
 interface State {
@@ -41,31 +61,57 @@ interface State {
   damaged: string[];
   view: View;
   selectedId: string | null;
+  /** A second note open beside the selected one. */
+  besideId: string | null;
+  /** Hides everything but the note. */
+  focused: boolean;
+  /** The last edits are being saved before the vault locks. */
+  locking: boolean;
+  /** The recovery key is on screen, and nothing says yet that it was copied or stored. */
+  unkeptKey: boolean;
   captureOpen: boolean;
   searchOpen: boolean;
   tourOpen: boolean;
+  draft: Draft;
+  /** The local day as YYYY-MM-DD, kept right across midnight. */
+  today: string;
   saveState: SaveState;
   toast: Toast | null;
   prefs: Prefs;
 
   boot(): Promise<void>;
   enterWorkspace(): Promise<void>;
-  lock(): Promise<void>;
-  flush(): Promise<void>;
+  /** Locks once everything is saved. `away` is for when nobody is there to answer a question. */
+  lock(away?: boolean): Promise<void>;
+  /** Saves every edit now. False when one could not be saved; it stays queued. */
+  flush(): Promise<boolean>;
+  /** Like `flush`, and files an unfinished capture in the inbox. For when the notes are about to go. */
+  settle(): Promise<boolean>;
   go(view: View): void;
   select(id: string | null): void;
   openNote(id: string): void;
+  openBeside(id: string | null): void;
+  setFocused(focused: boolean): void;
   createNote(seed?: Partial<NotePayload>): Promise<Note>;
   updateNote(id: string, patch: Partial<NotePayload>, touch?: boolean): void;
   trashNote(id: string): Promise<void>;
   restoreNote(id: string): Promise<void>;
-  purgeNote(id: string): Promise<void>;
-  emptyTrash(): Promise<void>;
+  /** Deletes notes for good, with their versions and the images no other note shows. */
+  purgeNotes(ids: string[]): Promise<void>;
   createFolder(name: string, parentId: string | null): Promise<Folder>;
-  renameFolder(id: string, name: string): Promise<void>;
+  updateFolder(id: string, patch: { name?: string; colour?: Hue }): Promise<void>;
   deleteFolder(id: string): Promise<void>;
-  openToday(): Promise<void>;
-  capture(input: { title: string; text: string; tags: string[] }): Promise<void>;
+  /** Opens the daily note for a day, starting it when there is none. */
+  openDay(day: string): Promise<void>;
+  versions(id: string): Promise<NoteVersion[]>;
+  restoreVersion(id: string, version: NoteVersion): Promise<void>;
+  /** Adds a checklist item to today's daily note. */
+  addTask(text: string, due: string | null): Promise<void>;
+  finishTask(task: Task, done: boolean): void;
+  moveTask(task: Task, due: string | null): void;
+  setDraft(patch: Partial<Draft>): void;
+  /** Files the draft in the inbox. */
+  capture(): Promise<void>;
   setPref<K extends keyof Prefs>(key: K, value: Prefs[K]): void;
   setCaptureOpen(open: boolean): void;
   setSearchOpen(open: boolean): void;
@@ -76,6 +122,12 @@ interface State {
 const SAVE_DELAY_MS = 500;
 const RETRY_DELAY_MS = 5000;
 const TOAST_MS = 4000;
+const FAILURE_TOAST_MS = 9000;
+const DAY_CHECK_MS = 30_000;
+/** Waits shorter than this need no explanation. */
+const NOTICE_DELAY_MS = 600;
+const NO_DRAFT: Draft = { title: '', text: '', tags: '' };
+const UNSAVED = 'Your last changes could not be saved';
 
 function readPref<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
   try {
@@ -86,15 +138,19 @@ function readPref<T extends string>(key: string, allowed: readonly T[], fallback
   }
 }
 
+export const GRAPH_MODES: readonly GraphMode[] = ['galaxy', 'network', 'clusters', 'radial', 'mindmap', 'timeline'];
+
 function loadPrefs(): Prefs {
   return {
     theme: readPref('theme', ['system', 'light', 'dark'], 'system'),
-    accent: readPref('accent', ['iris', 'ocean', 'emerald', 'sunset', 'rose'], 'iris'),
+    palette: readPref('palette', ['marine', 'bordeaux', 'cobalt', 'saffron', 'mist'], 'marine'),
+    face: readPref('face', ['sans', 'book', 'mono'], 'sans'),
     density: readPref('density', ['comfortable', 'compact'], 'comfortable'),
     editorWidth: readPref('editorWidth', ['narrow', 'medium', 'wide'], 'medium'),
     inspector: readPref('inspector', ['true', 'false'], 'false') === 'true',
     sort: readPref('sort', ['updated', 'created', 'title'], 'updated'),
-    graphMode: readPref('graphMode', ['network', 'galaxy', 'radial', 'mindmap'], 'galaxy'),
+    graphMode: readPref('graphMode', GRAPH_MODES, 'galaxy'),
+    autoLock: readPref('autoLock', ['never', '5', '15', '60'], 'never'),
   };
 }
 
@@ -105,7 +161,8 @@ function applyAppearance(prefs: Prefs): void {
   const root = document.documentElement;
   root.dataset.theme = dark ? 'dark' : 'light';
   root.dataset.density = prefs.density;
-  root.dataset.accent = prefs.accent;
+  root.dataset.palette = prefs.palette;
+  root.dataset.face = prefs.face;
 }
 
 function toPayload(note: Note): NotePayload {
@@ -140,38 +197,92 @@ function toFolder(record: RawRecord): Folder {
     createdAt: record.createdAt,
     name: typeof payload.name === 'string' ? payload.name : 'Untitled folder',
     parentId: typeof payload.parentId === 'string' ? payload.parentId : null,
+    ...(payload.colour ? { colour: payload.colour } : {}),
   };
 }
 
+const folderPayload = ({ name, parentId, colour }: Folder): FolderPayload => ({
+  name,
+  parentId,
+  ...(colour ? { colour } : {}),
+});
+
+/** Whether something is laid over the workspace, which then takes no keys or clicks. */
+export const isCovered = (state: State): boolean =>
+  state.locking || state.captureOpen || state.searchOpen || state.tourOpen;
+
+export const isWritten = (draft: Draft): boolean => draft.title.trim() !== '' || draft.text.trim() !== '';
+
 /** Notes with unsaved edits, and whether the pending save should move `updatedAt`. */
-const pending = new Map<string, { timer: ReturnType<typeof setTimeout>; touch: boolean }>();
+const pending = new Map<string, { timer: ReturnType<typeof setTimeout>; touch: boolean; failed: boolean }>();
+/** The last save started for each note. True when it reached the disk. */
+const saving = new Map<string, Promise<boolean>>();
+/** Daily notes being started, by day. */
+const starting = new Map<string, Promise<Note>>();
+const commits = new Set<() => void>();
+/** Work besides saving edits that has to end before the vault locks or the window closes. */
+const unfinished = new Set<Promise<unknown>>();
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
+/** Holds back locking and closing until this is done. Not for anything that waits for the person. */
+export function finishFirst<T>(work: Promise<T>): Promise<T> {
+  unfinished.add(work);
+  const done = () => void unfinished.delete(work);
+  work.then(done, done);
+  return work;
+}
+
+/** Registers an editor that holds typing back for a moment, so it can hand it over before a save. */
+export function beforeSaving(commit: () => void): () => void {
+  commits.add(commit);
+  return () => void commits.delete(commit);
+}
+
+function handOver(): void {
+  for (const commit of commits) commit();
+}
+
 export const useStore = create<State>((set, get) => {
-  async function persist(id: string): Promise<void> {
+  function progress(): SaveState {
+    if ([...pending.values()].some((entry) => entry.failed)) return 'error';
+    return pending.size ? 'saving' : 'saved';
+  }
+
+  async function save(id: string): Promise<boolean> {
     const entry = pending.get(id);
-    if (!entry) return;
+    if (!entry) return true;
     clearTimeout(entry.timer);
     pending.delete(id);
     const note = get().notes[id];
-    if (!note) return;
+    if (!note) return true;
     try {
       const meta = await backend().recordSave('document', id, toPayload(note), entry.touch);
       set((state) => {
         const current = state.notes[id];
         if (!current) return {};
-        return {
-          notes: { ...state.notes, [id]: { ...current, revision: meta.revision } },
-          saveState: pending.size ? 'saving' : 'saved',
-        };
+        return { notes: { ...state.notes, [id]: { ...current, revision: meta.revision } }, saveState: progress() };
       });
+      return true;
     } catch {
-      set({ saveState: 'error' });
       // Keep the edit queued; it is still safe in memory and is retried shortly.
-      if (get().phase === 'ready' && !pending.has(id)) {
-        pending.set(id, { touch: entry.touch, timer: setTimeout(() => void persist(id), RETRY_DELAY_MS) });
-      }
+      const newer = pending.get(id);
+      if (newer) clearTimeout(newer.timer);
+      pending.set(id, {
+        touch: entry.touch || newer?.touch === true,
+        failed: true,
+        timer: setTimeout(() => void persist(id), RETRY_DELAY_MS),
+      });
+      set({ saveState: 'error' });
+      return false;
     }
+  }
+
+  /** Saves a note's pending edit. One at a time for each note, so an older state never lands on a newer one. */
+  function persist(id: string): Promise<boolean> {
+    const turn = (saving.get(id) ?? Promise.resolve(true)).then(() => save(id));
+    saving.set(id, turn);
+    void turn.then(() => saving.get(id) === turn && saving.delete(id));
+    return turn;
   }
 
   function schedule(id: string, touch: boolean): void {
@@ -179,12 +290,28 @@ export const useStore = create<State>((set, get) => {
     if (existing) clearTimeout(existing.timer);
     pending.set(id, {
       touch: touch || existing?.touch === true,
+      failed: false,
       timer: setTimeout(() => void persist(id), SAVE_DELAY_MS),
     });
-    set({ saveState: 'saving' });
+    set({ saveState: progress() });
   }
 
-  const putNote = (note: Note) => set((state) => ({ notes: { ...state.notes, [note.id]: note } }));
+  // Something finishing after the vault was locked must not bring a note back into memory.
+  const putNote = (note: Note) =>
+    set((state) => (state.phase === 'ready' ? { notes: { ...state.notes, [note.id]: note } } : {}));
+
+  /** The daily note for a day, started when there is none. Asking twice at once starts only one. */
+  function daily(day: string): Promise<Note> {
+    const existing = Object.values(get().notes).find((note) => note.daily === day && note.deletedAt === null);
+    if (existing) return Promise.resolve(existing);
+    const underway = starting.get(day);
+    if (underway) return underway;
+    const made = get().createNote({ title: longDate(dateOf(day)), daily: day });
+    starting.set(day, made);
+    const done = () => void starting.delete(day);
+    made.then(done, done);
+    return made;
+  }
 
   return {
     phase: 'loading',
@@ -193,16 +320,21 @@ export const useStore = create<State>((set, get) => {
     damaged: [],
     view: { kind: 'home' },
     selectedId: null,
+    besideId: null,
+    focused: false,
+    locking: false,
+    unkeptKey: false,
     captureOpen: false,
     searchOpen: false,
     tourOpen: false,
+    draft: NO_DRAFT,
+    today: dayKey(),
     saveState: 'saved',
     toast: null,
     prefs: loadPrefs(),
 
     async boot() {
       applyAppearance(get().prefs);
-      systemDark.addEventListener('change', () => applyAppearance(get().prefs));
       const state = await backend().vaultState();
       if (state.unlocked) await get().enterWorkspace();
       else set({ phase: state.exists ? 'locked' : 'setup' });
@@ -219,26 +351,90 @@ export const useStore = create<State>((set, get) => {
         damaged: workspace.damaged,
         view: { kind: 'home' },
         selectedId: null,
+        besideId: null,
+        focused: false,
         saveState: 'saved',
       });
     },
 
-    async lock() {
-      await get().flush();
-      await backend().vaultLock();
-      set({ phase: 'locked', notes: {}, folders: [], damaged: [], selectedId: null, captureOpen: false, searchOpen: false });
+    async lock(away = false) {
+      if (get().locking) return;
+      // Anything typed from here on might miss the last save, so the workspace takes no more input.
+      set({ locking: true, captureOpen: false, searchOpen: false, tourOpen: false });
+      try {
+        const lose = async () =>
+          !away && (await backend().confirm(`${UNSAVED}. Lock the vault and lose them?`, 'Lock and lose them'));
+        if (!(await get().settle()) && !(await lose())) {
+          get().showToast({ message: `${UNSAVED}, so the vault stays open. Nodara keeps trying.`, failed: true });
+          return;
+        }
+        await backend().vaultLock();
+      } finally {
+        set({ locking: false });
+      }
+      for (const { timer } of pending.values()) clearTimeout(timer);
+      pending.clear();
+      forgetImages();
+      set({
+        phase: 'locked',
+        notes: {},
+        folders: [],
+        damaged: [],
+        selectedId: null,
+        besideId: null,
+        focused: false,
+        captureOpen: false,
+        searchOpen: false,
+        tourOpen: false,
+        draft: NO_DRAFT,
+        toast: null,
+      });
     },
 
     async flush() {
-      await Promise.all([...pending.keys()].map(persist));
+      handOver();
+      // An edit can arrive while another is being saved, so go on until nothing is left.
+      while (pending.size || saving.size) {
+        for (const id of [...pending.keys()]) void persist(id);
+        const saved = await Promise.all(saving.values());
+        if (saved.includes(false)) return false;
+      }
+      return true;
+    },
+
+    async settle() {
+      const notice = setTimeout(
+        () => get().showToast({ message: 'One moment. Nodara is finishing what it is writing.' }),
+        NOTICE_DELAY_MS,
+      );
+      while (unfinished.size) await Promise.allSettled([...unfinished]);
+      clearTimeout(notice);
+      try {
+        if (isWritten(get().draft)) await get().capture();
+      } catch {
+        return false;
+      }
+      return get().flush();
     },
 
     go(view) {
-      set({ view, selectedId: null });
+      set({ view, selectedId: null, besideId: null, focused: false, searchOpen: false });
     },
 
     select(id) {
-      set({ selectedId: id });
+      if (id === get().selectedId) return;
+      set((state) => ({ selectedId: id, besideId: state.besideId === id ? null : state.besideId }));
+    },
+
+    openBeside(id) {
+      const { selectedId, notes } = get();
+      if (id && (id === selectedId || notes[id]?.deletedAt !== null)) return;
+      if (id && !selectedId) get().openNote(id);
+      else morph(() => set({ besideId: id, focused: false, searchOpen: false }));
+    },
+
+    setFocused(focused) {
+      morph(() => set({ focused }));
     },
 
     openNote(id) {
@@ -247,7 +443,12 @@ export const useStore = create<State>((set, get) => {
       const view = get().view;
       const filter = note.deletedAt !== null ? ({ type: 'trash' } as const) : ({ type: 'all' } as const);
       const keepView = view.kind === 'notes' && (view.filter.type === 'trash') === (note.deletedAt !== null);
-      set({ view: keepView ? view : { kind: 'notes', filter }, selectedId: id, searchOpen: false });
+      set((state) => ({
+        view: keepView ? view : { kind: 'notes', filter },
+        selectedId: id,
+        besideId: state.besideId === id ? null : state.besideId,
+        searchOpen: false,
+      }));
     },
 
     async createNote(seed = {}) {
@@ -261,7 +462,7 @@ export const useStore = create<State>((set, get) => {
         inbox: false,
         ...seed,
       };
-      const meta = await backend().recordSave('document', id, payload, true);
+      const meta = await finishFirst(backend().recordSave('document', id, payload, true));
       const note: Note = { ...payload, id, ...meta, deletedAt: null, text: plainText(payload.doc) };
       putNote(note);
       return note;
@@ -280,12 +481,16 @@ export const useStore = create<State>((set, get) => {
     },
 
     async trashNote(id) {
+      handOver();
       await persist(id);
       const deletedAt = await backend().documentTrash(id);
       const note = get().notes[id];
       if (note) putNote({ ...note, deletedAt });
-      if (get().selectedId === id) set({ selectedId: null });
-      get().showToast({ message: 'Moved to trash.' });
+      set((state) => ({
+        selectedId: state.selectedId === id ? null : state.selectedId,
+        besideId: state.besideId === id ? null : state.besideId,
+      }));
+      get().showToast({ message: 'Moved to trash.', undo: () => report(get().restoreNote(id)) });
     },
 
     async restoreNote(id) {
@@ -295,34 +500,36 @@ export const useStore = create<State>((set, get) => {
       get().showToast({ message: 'Note restored.', noteId: id });
     },
 
-    async purgeNote(id) {
-      await backend().recordPurge('document', id);
-      set((state) => {
-        const { [id]: _removed, ...notes } = state.notes;
-        return { notes, selectedId: state.selectedId === id ? null : state.selectedId };
-      });
-    },
-
-    async emptyTrash() {
-      const trashed = Object.values(get().notes).filter((note) => note.deletedAt !== null);
-      for (const note of trashed) await get().purgeNote(note.id);
+    async purgeNotes(ids) {
+      // The vault decides which images are still in use from what is saved, so save first.
+      if (!(await get().flush())) throw new Error(`${UNSAVED}, so nothing was deleted.`);
+      await backend().documentsPurge(ids);
+      const gone = new Set(ids);
+      set((state) => ({
+        notes: Object.fromEntries(Object.entries(state.notes).filter(([id]) => !gone.has(id))),
+        selectedId: state.selectedId && gone.has(state.selectedId) ? null : state.selectedId,
+      }));
     },
 
     async createFolder(name, parentId) {
       const id = newId();
-      const payload: FolderPayload = { name: name.trim() || 'Untitled folder', parentId };
+      // The colour used least so far, so folders stay easy to tell apart.
+      const used = get().folders.map(folderHue);
+      const uses = (hue: Hue) => used.filter((item) => item === hue).length;
+      const colour = HUES.reduce((best, hue) => (uses(hue) < uses(best) ? hue : best));
+      const payload: FolderPayload = { name: name.trim() || 'Untitled folder', parentId, colour };
       const meta = await backend().recordSave('folder', id, payload, true);
       const folder: Folder = { id, createdAt: meta.createdAt, ...payload };
       set((state) => ({ folders: [...state.folders, folder] }));
       return folder;
     },
 
-    async renameFolder(id, name) {
+    async updateFolder(id, patch) {
       const folder = get().folders.find((item) => item.id === id);
-      const trimmed = name.trim();
-      if (!folder || !trimmed || trimmed === folder.name) return;
-      await backend().recordSave('folder', id, { name: trimmed, parentId: folder.parentId }, true);
-      set((state) => ({ folders: state.folders.map((item) => (item.id === id ? { ...item, name: trimmed } : item)) }));
+      if (!folder) return;
+      const next: Folder = { ...folder, ...patch, name: patch.name?.trim() || folder.name };
+      await backend().recordSave('folder', id, folderPayload(next), true);
+      set((state) => ({ folders: state.folders.map((item) => (item.id === id ? next : item)) }));
     },
 
     /** Removes a folder. Its notes and subfolders move up to the parent; nothing is deleted. */
@@ -330,14 +537,15 @@ export const useStore = create<State>((set, get) => {
       const folder = get().folders.find((item) => item.id === id);
       if (!folder) return;
       for (const child of get().folders.filter((item) => item.parentId === id)) {
-        await backend().recordSave('folder', child.id, { name: child.name, parentId: folder.parentId }, true);
+        await backend().recordSave('folder', child.id, folderPayload({ ...child, parentId: folder.parentId }), true);
       }
       for (const note of Object.values(get().notes).filter((item) => item.folderId === id)) {
-        const moved: Note = { ...note, folderId: folder.parentId };
-        await backend().recordSave('document', note.id, toPayload(moved), false);
-        putNote(moved);
+        putNote({ ...note, folderId: folder.parentId });
+        schedule(note.id, false);
       }
-      await backend().recordPurge('folder', id);
+      // The folder goes last, once no saved note is in it any more.
+      if (!(await get().flush())) throw new Error(`${UNSAVED}, so the folder is still there.`);
+      await backend().folderPurge(id);
       set((state) => ({
         folders: state.folders
           .filter((item) => item.id !== id)
@@ -349,17 +557,70 @@ export const useStore = create<State>((set, get) => {
       }));
     },
 
-    async openToday() {
-      const today = dayKey();
-      const existing = Object.values(get().notes).find((note) => note.daily === today && note.deletedAt === null);
-      const note = existing ?? (await get().createNote({ title: longDate(), daily: today }));
-      set({ view: { kind: 'notes', filter: { type: 'daily' } }, selectedId: note.id });
+    async openDay(day) {
+      const note = await daily(day);
+      set({ view: { kind: 'notes', filter: { type: 'daily' } }, selectedId: note.id, besideId: null });
     },
 
-    async capture({ title, text, tags }) {
-      const note = await get().createNote({ title: title.trim(), doc: docFromText(text.trim()), tags, inbox: true });
-      set({ captureOpen: false });
-      get().showToast({ message: 'Saved to inbox.', noteId: note.id });
+    async versions(id) {
+      handOver();
+      await persist(id);
+      const stored = await backend().versionList(id);
+      return stored.map(({ savedAt, payload }) => {
+        const { title, doc: raw } = (payload ?? {}) as Partial<NotePayload>;
+        const doc = raw?.type === 'doc' ? raw : emptyDoc();
+        return { savedAt, title: title ?? '', doc, text: plainText(doc) };
+      });
+    },
+
+    async restoreVersion(id, version) {
+      // Keep what is there now first, so restoring can itself be undone from the history.
+      if (!(await persist(id))) throw new Error(`${UNSAVED}, so the note stays as it is.`);
+      await backend().versionSnapshot(id);
+      get().updateNote(id, { title: version.title, doc: version.doc });
+      await persist(id);
+      get().showToast({ message: 'Version restored.' });
+    },
+
+    async addTask(text, due) {
+      const { id } = await daily(dayKey());
+      const note = get().notes[id];
+      if (note) get().updateNote(id, { doc: appendTask(note.doc, due ? `${text} @${due}` : text) });
+    },
+
+    finishTask(task, done) {
+      const note = get().notes[task.noteId];
+      if (note) get().updateNote(note.id, { doc: setTaskDone(note.doc, task.index, done) });
+    },
+
+    moveTask(task, due) {
+      const note = get().notes[task.noteId];
+      if (note) get().updateNote(note.id, { doc: setTaskDue(note.doc, task.index, due) });
+    },
+
+    setDraft(patch) {
+      set((state) => ({ draft: { ...state.draft, ...patch } }));
+    },
+
+    async capture() {
+      const { draft } = get();
+      if (!isWritten(draft)) return;
+      const tags = draft.tags.split(/[,\s]+/).map((tag) => tag.replace(/^#/, ''));
+      // Emptied first, so pressing the keys twice does not save it twice.
+      set({ draft: NO_DRAFT });
+      try {
+        const note = await get().createNote({
+          title: draft.title.trim(),
+          doc: docFromText(draft.text.trim()),
+          tags: [...new Set(tags.filter(Boolean))],
+          inbox: true,
+        });
+        set({ captureOpen: false });
+        get().showToast({ message: 'Saved to inbox.', noteId: note.id });
+      } catch (failure) {
+        set({ draft });
+        throw failure;
+      }
     },
 
     setPref(key, value) {
@@ -373,31 +634,43 @@ export const useStore = create<State>((set, get) => {
       applyAppearance(prefs);
     },
 
+    // One of these is over the workspace at a time.
     setCaptureOpen(open) {
-      set({ captureOpen: open, searchOpen: open ? false : get().searchOpen });
+      if (open && get().locking) return;
+      set(open ? { captureOpen: true, searchOpen: false, tourOpen: false } : { captureOpen: false });
     },
 
     setSearchOpen(open) {
-      set({ searchOpen: open, captureOpen: open ? false : get().captureOpen });
+      set(open ? { searchOpen: true, captureOpen: false, tourOpen: false } : { searchOpen: false });
     },
 
     setTourOpen(open) {
-      set({ tourOpen: open });
-      if (open) return;
-      try {
-        localStorage.setItem('nodara.tour', 'seen');
-      } catch {
-        // The tour can still be replayed from Settings.
-      }
+      set(open ? { tourOpen: true, captureOpen: false, searchOpen: false } : { tourOpen: false });
     },
 
     showToast(toast) {
       clearTimeout(toastTimer);
       set({ toast });
-      if (toast) toastTimer = setTimeout(() => set({ toast: null }), TOAST_MS);
+      if (toast) toastTimer = setTimeout(() => set({ toast: null }), toast.failed ? FAILURE_TOAST_MS : TOAST_MS);
     },
   };
 });
+
+/** Runs something nothing waits for, and says so when it fails. */
+export function report(work: Promise<unknown>): void {
+  work.catch((failure: unknown) => useStore.getState().showToast({ message: messageOf(failure), failed: true }));
+}
+
+systemDark.addEventListener('change', () => applyAppearance(useStore.getState().prefs));
+
+/** A timer set for midnight would be late after the computer has slept, so look at the clock instead. */
+function checkDay(): void {
+  const today = dayKey();
+  if (today !== useStore.getState().today) useStore.setState({ today });
+}
+setInterval(checkDay, DAY_CHECK_MS);
+window.addEventListener('focus', checkDay);
+document.addEventListener('visibilitychange', checkDay);
 
 /** Notes that are not in the trash, newest edit first. */
 export function liveNotes(notes: Record<string, Note>): Note[] {

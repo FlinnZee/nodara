@@ -1,6 +1,6 @@
 [package]
 name = "nodara"
-version = "0.2.0"
+version = "0.3.0"
 description = "Nodara — a private, offline-first knowledge workspace."
 authors = ["TK NiRMAL"]
 edition = "2021"
@@ -20,7 +20,7 @@ tauri-plugin-global-shortcut = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.32", features = ["bundled", "backup"] }
 argon2 = "0.5"
 chacha20poly1305 = "0.10"
 getrandom = "0.2"

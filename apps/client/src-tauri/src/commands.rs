@@ -1,5 +1,8 @@
 //! The commands the webview may call. Everything here validates its input and
 //! goes through `Vault`, so no command can read or write plaintext while locked.
+//!
+//! Commands that wait for the vault are marked `async`: writing a backup can hold
+//! it for a while, and a wait on the main thread would freeze the window.
 
 use std::fs;
 use std::io::Write;
@@ -9,18 +12,23 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
 use crate::crypto::KdfParams;
 use crate::database::Table;
 use crate::error::{Error, Result};
-use crate::vault::{Record, Vault};
+use crate::vault::{Record, Vault, Version};
 
 const SHORTCUT_SETTING: &str = "capture.shortcut";
-const DEFAULT_SHORTCUT: &str = "Ctrl+Alt+Space";
+/// The second is for computers where another app already has the first.
+const DEFAULT_SHORTCUTS: [&str; 2] = ["Ctrl+Alt+Space", "Ctrl+Alt+Shift+Space"];
 const MAX_IMPORT_BYTES: u64 = 5 * 1024 * 1024;
 const IMPORT_EXTENSIONS: [&str; 3] = ["md", "markdown", "txt"];
+
+/// Why the vault's file could not be opened. The interface shows it in place of the workspace.
+pub struct OpenFailure(pub String);
 
 pub struct AppState {
     vault: Mutex<Vault>,
@@ -53,6 +61,7 @@ pub struct ShortcutStatus {
 pub struct VaultState {
     exists: bool,
     unlocked: bool,
+    replaceable: bool,
 }
 
 #[derive(Serialize)]
@@ -70,10 +79,13 @@ pub struct SavedMeta {
     updated_at: i64,
 }
 
+/// One file of an export: either text, or an image taken from the vault by id.
 #[derive(Deserialize)]
 pub struct ExportFile {
     path: String,
+    #[serde(default)]
     content: String,
+    attachment: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -106,13 +118,20 @@ fn table(kind: &str) -> Result<Table> {
     }
 }
 
-#[tauri::command]
-pub fn vault_state(state: State<'_, AppState>) -> Result<VaultState> {
+#[tauri::command(async)]
+pub fn vault_state(app: AppHandle) -> Result<VaultState> {
+    if let Some(failure) = app.try_state::<OpenFailure>() {
+        return Err(Error::Invalid(failure.0.clone()));
+    }
+    let state = app.state::<AppState>();
     let vault = state.vault();
-    Ok(VaultState { exists: vault.exists()?, unlocked: vault.is_unlocked() })
+    Ok(VaultState {
+        exists: vault.exists()?,
+        unlocked: vault.is_unlocked(),
+        replaceable: vault.is_replaceable(),
+    })
 }
 
-// Key derivation takes about a second by design, so these run off the main thread.
 #[tauri::command(async)]
 pub fn vault_create(state: State<'_, AppState>, password: String) -> Result<String> {
     let recovery_key = state.vault().create(&password, KdfParams::default(), now_ms())?;
@@ -134,7 +153,7 @@ pub fn vault_change_password(state: State<'_, AppState>, current: String, next: 
     state.vault().change_password(&current, &next)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_lock(state: State<'_, AppState>) {
     state.vault().lock();
 }
@@ -148,7 +167,7 @@ pub fn workspace_load(state: State<'_, AppState>) -> Result<Workspace> {
     Ok(Workspace { documents, folders, damaged })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn record_save(
     state: State<'_, AppState>,
     kind: String,
@@ -160,21 +179,73 @@ pub fn record_save(
     Ok(SavedMeta { revision: saved.revision, created_at: saved.created_at, updated_at: saved.updated_at })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn document_trash(state: State<'_, AppState>, id: String) -> Result<i64> {
     let deleted_at = now_ms();
     state.vault().set_deleted(Table::Documents, &id, Some(deleted_at))?;
     Ok(deleted_at)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn document_restore(state: State<'_, AppState>, id: String) -> Result<()> {
     state.vault().set_deleted(Table::Documents, &id, None)
 }
 
-#[tauri::command]
-pub fn record_purge(state: State<'_, AppState>, kind: String, id: String) -> Result<()> {
-    state.vault().purge(table(&kind)?, &id)
+#[tauri::command(async)]
+pub fn documents_purge(state: State<'_, AppState>, ids: Vec<String>) -> Result<()> {
+    state.vault().purge_documents(&ids, now_ms())
+}
+
+#[tauri::command(async)]
+pub fn folder_purge(state: State<'_, AppState>, id: String) -> Result<()> {
+    state.vault().purge_folder(&id)
+}
+
+#[tauri::command(async)]
+pub fn version_list(state: State<'_, AppState>, id: String) -> Result<Vec<Version>> {
+    state.vault().versions(&id)
+}
+
+#[tauri::command(async)]
+pub fn version_snapshot(state: State<'_, AppState>, id: String) -> Result<()> {
+    state.vault().snapshot(&id)
+}
+
+/// Takes the image as a raw body, with its id and type in headers.
+#[tauri::command(async)]
+pub fn attachment_save(state: State<'_, AppState>, request: Request<'_>) -> Result<()> {
+    let header = |name: &str| {
+        let value = request.headers().get(name).and_then(|value| value.to_str().ok());
+        value.map(str::to_owned).ok_or_else(|| Error::Invalid("Incomplete image upload.".into()))
+    };
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err(Error::Invalid("Incomplete image upload.".into()));
+    };
+    state.vault().save_attachment(&header("x-id")?, &header("x-type")?, bytes, now_ms())
+}
+
+/// Returns one length byte, the media type, then the image data.
+#[tauri::command(async)]
+pub fn attachment_load(state: State<'_, AppState>, id: String) -> Result<Response> {
+    let attachment = state.vault().attachment(&id)?;
+    let mut framed = Vec::with_capacity(1 + attachment.media_type.len() + attachment.bytes.len());
+    framed.push(attachment.media_type.len() as u8);
+    framed.extend_from_slice(attachment.media_type.as_bytes());
+    framed.extend_from_slice(&attachment.bytes);
+    Ok(Response::new(framed))
+}
+
+#[tauri::command(async)]
+pub fn backup_write(state: State<'_, AppState>, path: String) -> Result<()> {
+    state.vault().back_up(Path::new(&path))
+}
+
+#[tauri::command(async)]
+pub fn backup_restore(app: AppHandle, state: State<'_, AppState>, path: String) -> Result<()> {
+    state.vault().restore(Path::new(&path))?;
+    // The backup brought its own settings.
+    restore_shortcut(&app);
+    Ok(())
 }
 
 /// Resolves an export path under `root`, refusing anything that could escape it.
@@ -210,13 +281,16 @@ pub fn export_write(state: State<'_, AppState>, directory: String, files: Vec<Ex
     if !root.is_dir() {
         return Err(Error::Invalid("Choose an existing folder to export into.".into()));
     }
-    for file in &files {
-        let target = export_target(&root, &file.path)?;
+    let targets = files.iter().map(|file| export_target(&root, &file.path)).collect::<Result<Vec<_>>>()?;
+    for (file, target) in files.iter().zip(&targets) {
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
         }
-        let mut handle = fs::OpenOptions::new().write(true).create_new(true).open(&target)?;
-        handle.write_all(file.content.as_bytes())?;
+        let mut handle = fs::OpenOptions::new().write(true).create_new(true).open(target)?;
+        match &file.attachment {
+            Some(id) => handle.write_all(&state.vault().attachment(id)?.bytes)?,
+            None => handle.write_all(file.content.as_bytes())?,
+        }
     }
     Ok(files.len())
 }
@@ -256,7 +330,7 @@ pub fn import_read(paths: Vec<String>) -> ImportResult {
 }
 
 /// Saves text to a path the user picked in the save dialog.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn text_file_save(path: String, content: String) -> Result<()> {
     fs::write(path, content)?;
     Ok(())
@@ -282,13 +356,20 @@ fn register_shortcut(app: &AppHandle, accelerator: &str) -> ShortcutStatus {
     ShortcutStatus { accelerator: accelerator.to_string(), registered }
 }
 
-/// Registers the saved quick-capture shortcut at startup. A conflict with
-/// another app is not fatal: the status is shown in Settings instead.
+/// Registers the quick-capture shortcut at startup: the saved one, or the first default that
+/// is free. A conflict with another app is not fatal: the status is shown in Settings instead.
 pub fn restore_shortcut(app: &AppHandle) {
     let state = app.state::<AppState>();
     let saved = state.vault().database().setting(SHORTCUT_SETTING).ok().flatten();
-    let accelerator = saved.unwrap_or_else(|| DEFAULT_SHORTCUT.to_string());
-    *state.shortcut() = register_shortcut(app, &accelerator);
+    let status = match saved {
+        Some(accelerator) => register_shortcut(app, &accelerator),
+        None => DEFAULT_SHORTCUTS
+            .iter()
+            .map(|accelerator| register_shortcut(app, accelerator))
+            .find(|status| status.registered)
+            .unwrap_or_else(|| register_shortcut(app, DEFAULT_SHORTCUTS[0])),
+    };
+    *state.shortcut() = status;
 }
 
 #[tauri::command]
@@ -297,7 +378,7 @@ pub fn capture_shortcut(state: State<'_, AppState>) -> ShortcutStatus {
 }
 
 /// Sets the quick-capture shortcut; an empty string turns it off.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn capture_shortcut_set(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -311,7 +392,11 @@ pub fn capture_shortcut_set(
             "That shortcut is not available. Another app may be using it.".into(),
         ));
     }
-    state.vault().database().set_setting(SHORTCUT_SETTING, &accelerator)?;
+    let stored = state.vault().database().set_setting(SHORTCUT_SETTING, &accelerator);
+    if let Err(error) = stored {
+        *state.shortcut() = register_shortcut(&app, &previous);
+        return Err(error);
+    }
     *state.shortcut() = status.clone();
     Ok(status)
 }

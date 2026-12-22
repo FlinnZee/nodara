@@ -1,0 +1,453 @@
+.shell {
+  display: grid;
+  grid-template: var(--bar) minmax(0, 1fr) / var(--side) minmax(0, 1fr);
+  height: 100%;
+}
+.main {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  margin: 0 8px 8px 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--ground);
+  view-transition-name: main;
+}
+.main > * {
+  animation: page-in 0.32s var(--glide);
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+.shell.is-focused {
+  grid-template-columns: 0 minmax(0, 1fr);
+}
+.shell.is-focused .sidebar {
+  visibility: hidden;
+}
+.shell.is-focused .main {
+  margin-left: 8px;
+}
+
+/* Window frame. It stays over every dialog: without it the window could not be moved or closed. */
+.titlebar {
+  position: relative;
+  z-index: 26;
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  height: var(--bar);
+  color: var(--frame-text);
+}
+.titlebar-name {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: var(--side);
+  height: 100%;
+  padding-left: 18px;
+  font-size: 15.5px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+.titlebar-name svg {
+  pointer-events: none;
+}
+.titlebar-end {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  height: 100%;
+}
+.save-state {
+  color: var(--frame-muted);
+  font-size: 12.5px;
+}
+.save-state.is-error {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--danger);
+  color: var(--on-danger);
+  font-weight: 600;
+}
+.window-buttons {
+  display: flex;
+  height: 100%;
+}
+.window-buttons button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 100%;
+}
+.titlebar :focus-visible {
+  outline-color: var(--spark);
+  outline-offset: -3px;
+}
+.window-buttons button:hover {
+  background: color-mix(in srgb, var(--frame-text) 14%, transparent);
+}
+.window-buttons .is-close:hover {
+  background: #c42b1c;
+  color: #fff;
+}
+
+/* Sidebar */
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  color: var(--frame-text);
+}
+.sidebar :focus-visible {
+  outline-color: var(--spark);
+}
+.sidebar-actions {
+  display: grid;
+  gap: 8px;
+  padding: 6px 10px 12px;
+}
+.new-row {
+  display: flex;
+  gap: 8px;
+}
+.new-row .btn {
+  flex: 1;
+  min-height: 36px;
+}
+.frame-btn {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--frame-text) 12%, transparent);
+}
+.frame-btn:hover,
+.search-trigger:hover {
+  background: color-mix(in srgb, var(--frame-text) 20%, transparent);
+}
+.search-trigger {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--frame-text) 12%, transparent);
+}
+.search-trigger kbd {
+  margin-left: auto;
+  color: var(--frame-muted);
+}
+.nav {
+  flex: 1;
+  min-height: 0;
+  padding: 0 0 12px 10px;
+  scrollbar-gutter: stable;
+}
+.nav-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: var(--row);
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--frame-text);
+  font-weight: 500;
+}
+.nav-row:hover {
+  background: color-mix(in srgb, var(--frame-text) 8%, transparent);
+}
+.nav-row[aria-current='page'] {
+  background: color-mix(in srgb, var(--frame-text) 17%, transparent);
+  font-weight: 600;
+}
+.nav-row > .icon {
+  color: var(--frame-muted);
+}
+.nav-row[aria-current='page'] > .icon {
+  color: var(--frame-text);
+}
+/* Category colours are pulled towards the frame's text colour, so they read on any frame. */
+.nav-row:is(.is-folder, .is-tag) > .icon {
+  color: color-mix(in oklab, var(--c) 52%, var(--frame-text));
+}
+.nav-row .label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nav-row button.label {
+  height: 100%;
+}
+.nav-count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--spark);
+  color: var(--on-spark);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 19px;
+  text-align: center;
+}
+.nav-quiet {
+  color: var(--frame-muted);
+  font-size: 12.5px;
+}
+.nav-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 30px;
+  padding: 0 4px 0 10px;
+  margin-top: 14px;
+  color: var(--frame-muted);
+  font-size: 13px;
+}
+.nav-more {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-right: -6px;
+  border-radius: 6px;
+  color: var(--frame-muted);
+}
+.nav-group .nav-more {
+  margin-right: 0;
+}
+.nav-row .nav-more {
+  opacity: 0;
+}
+.nav-row:hover .nav-more,
+.nav-more:focus-visible,
+.nav-more:has(+ .pop:popover-open) {
+  opacity: 1;
+}
+.nav-more:hover {
+  background: color-mix(in srgb, var(--frame-text) 16%, transparent);
+  color: var(--frame-text);
+}
+.nav-empty {
+  padding: 2px 10px;
+  color: var(--frame-muted);
+}
+.nav-input {
+  height: var(--row);
+  padding: 0 9px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+}
+.sidebar-foot {
+  padding: 8px 10px 10px;
+  border-top: 1px solid color-mix(in srgb, var(--frame-text) 14%, transparent);
+}
+
+/* Pages with a single column */
+.page {
+  height: 100%;
+  scrollbar-gutter: stable;
+}
+.page-column {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 40px 36px 80px;
+}
+.page h1 {
+  font-size: 30px;
+}
+.count {
+  color: var(--muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Overlays */
+.overlay {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: grid;
+  align-items: start;
+  justify-items: center;
+  padding: 12vh 20px 20px;
+  background: rgb(0 0 0 / 0.42);
+  animation: fade-in 0.14s;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.dialog {
+  width: min(640px, 100%);
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: var(--lifted);
+  animation: rise 0.26s var(--glide);
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+}
+.palette-input {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--line);
+}
+.palette-input input {
+  flex: 1;
+  height: 56px;
+  border: 0;
+  background: none;
+  font-size: 17.5px;
+}
+:is(.palette-input input, .capture input, .capture textarea):focus {
+  outline: 0;
+}
+.palette-list {
+  max-height: 52vh;
+  padding: 4px 8px 10px;
+}
+.palette-list h2 {
+  padding: 12px 10px 5px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.palette-list button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 14px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 8px;
+}
+.palette-list button[aria-selected='true'] {
+  background: var(--well);
+}
+.palette-list strong {
+  overflow: hidden;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.palette-list :is(time, kbd) {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.palette-list button > span {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.palette-list > .quiet {
+  padding: 18px 10px;
+}
+mark {
+  border-radius: 3px;
+  background: var(--marker);
+  color: inherit;
+}
+.palette footer {
+  padding: 11px 18px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+.palette footer code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--well);
+  color: var(--text);
+}
+.capture {
+  width: min(540px, 100%);
+}
+.capture :is(input, textarea) {
+  width: 100%;
+  border: 0;
+  background: none;
+}
+.capture-title {
+  padding: 18px 22px 0;
+  font-size: 19px !important;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.capture textarea {
+  display: block;
+  height: 180px;
+  padding: 10px 22px;
+  resize: none;
+}
+.capture footer {
+  display: flex;
+  gap: 8px;
+  padding: 12px 14px 14px 22px;
+  border-top: 1px solid var(--line);
+}
+.capture footer input {
+  flex: 1;
+  min-width: 0;
+}
+.toast {
+  position: fixed;
+  z-index: 30;
+  bottom: 24px;
+  left: 50%;
+  display: flex;
+  gap: 18px;
+  padding: 11px 16px;
+  border-radius: 10px;
+  background: var(--text);
+  color: var(--ground);
+  font-weight: 500;
+  box-shadow: var(--lifted);
+  translate: -50% 0;
+  animation: rise 0.3s var(--glide);
+}
+.toast button {
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Moves between places: the frame holds still and the sheet crosses over. */
+/* Only the page is animated. The browser ignores clicks on whatever it animates, so the frame stays out of it. */
+:root {
+  view-transition-name: none;
+}
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-group(*) {
+  animation-duration: 0.26s;
+  animation-timing-function: var(--glide);
+}
+::view-transition-old(*) {
+  animation-duration: 0.12s;
+}
+::view-transition-new(*) {
+  animation-duration: 0.24s;
+}

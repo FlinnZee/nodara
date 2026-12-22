@@ -1,4 +1,4 @@
-import { hueFor, type Hue } from '../../lib/colour';
+import { folderHue, hueFor, type Hue } from '../../lib/colour';
 import { neighbours, type LinkGraph } from '../../lib/graph';
 import { displayTitle } from '../../lib/text';
 import type { Folder, Note } from '../../lib/types';
@@ -7,9 +7,11 @@ export interface GraphNode {
   id: string;
   title: string;
   hue: Hue;
-  /** What the hue stands for: a folder name or a tag. */
+  /** What the colour stands for: a folder name or a tag. */
   group: string;
   degree: number;
+  /** When the note was last edited. */
+  at: number;
 }
 
 export type ColourBy = 'folder' | 'tag';
@@ -23,36 +25,47 @@ export interface GraphData {
   omitted: number;
 }
 
+export interface GraphOptions {
+  colourBy?: ColourBy;
+  includeUnlinked?: boolean;
+  /** The most notes to show. */
+  max?: number;
+  /** A note to show with its neighbours whatever the limit. */
+  keep?: string | null;
+}
+
 export const MAX_NODES = 400;
 
 export function buildGraphData(
   notes: Note[],
   folders: Folder[],
   graph: LinkGraph,
-  colourBy: ColourBy,
-  includeUnlinked: boolean,
+  { colourBy = 'folder', includeUnlinked = true, max = MAX_NODES, keep = null }: GraphOptions = {},
 ): GraphData {
-  const folderName = new Map(folders.map((folder) => [folder.id, folder.name]));
+  const byId = new Map(folders.map((folder) => [folder.id, folder]));
   const adjacency = new Map(notes.map((note) => [note.id, neighbours(graph, note.id)]));
+  const degreeOf = (note: Note) => adjacency.get(note.id)?.length ?? 0;
 
-  let shown = notes.filter((note) => includeUnlinked || (adjacency.get(note.id)?.length ?? 0) > 0);
-  const omitted = Math.max(0, shown.length - MAX_NODES);
+  let shown = notes.filter((note) => includeUnlinked || degreeOf(note) > 0);
+  const omitted = Math.max(0, shown.length - max);
   if (omitted > 0) {
-    shown = [...shown]
-      .sort((a, b) => (adjacency.get(b.id)?.length ?? 0) - (adjacency.get(a.id)?.length ?? 0))
-      .slice(0, MAX_NODES);
+    const near = new Set(keep ? [keep, ...(adjacency.get(keep) ?? [])] : []);
+    const rank = (note: Note) => (note.id === keep ? 2 : near.has(note.id) ? 1 : 0);
+    shown = [...shown].sort((a, b) => rank(b) - rank(a) || degreeOf(b) - degreeOf(a)).slice(0, max);
   }
 
   const nodes = shown.map((note): GraphNode => {
-    const key = colourBy === 'folder' ? note.folderId : (note.tags[0] ?? null);
-    const group = colourBy === 'folder' ? (key ? (folderName.get(key) ?? 'Folder') : 'No folder') : (key ?? 'No tag');
-    return {
-      id: note.id,
-      title: displayTitle(note),
-      hue: key ? hueFor(key) : 'slate',
-      group,
-      degree: adjacency.get(note.id)?.length ?? 0,
-    };
+    const folder = note.folderId ? byId.get(note.folderId) : undefined;
+    const tag = note.tags[0];
+    const [hue, group]: [Hue, string] =
+      colourBy === 'folder'
+        ? folder
+          ? [folderHue(folder), folder.name]
+          : ['grey', 'No folder']
+        : tag
+          ? [hueFor(tag), tag]
+          : ['grey', 'No tag'];
+    return { id: note.id, title: displayTitle(note), hue, group, degree: degreeOf(note), at: note.updatedAt };
   });
 
   const index = new Map(nodes.map((node, position) => [node.id, position]));

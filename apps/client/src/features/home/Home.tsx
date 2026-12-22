@@ -1,328 +1,266 @@
-import { ArrowRight, CalendarPlus, FileText, Inbox, Link2, Orbit, Plus, Type, Zap } from 'lucide-react';
-import { useMemo, useState, type ReactNode } from 'react';
-import { liveNotes, useStore } from '../../app/store';
-import { CountUp } from '../../components/CountUp';
+import { useMemo } from 'react';
+import { liveNotes, report, useStore } from '../../app/store';
+import { Icon } from '../../components/Icon';
 import { Mark } from '../../components/Mark';
-import { hueClass, hueFor, type Hue } from '../../lib/colour';
+import { TaskLine } from '../../components/TaskLine';
+import { folderHue, hueClass, hueFor } from '../../lib/colour';
 import { buildGraph, degree } from '../../lib/graph';
-import { displayTitle, formatCount, formatWhen, longDate, plural, snippet, wordCount } from '../../lib/text';
+import { tasksIn } from '../../lib/tasks';
+import { dateOf, dayKey, displayTitle, formatCount, formatWhen, plural, snippet, wordCount } from '../../lib/text';
+import { buildGraphData } from '../graph/data';
 import { GraphCanvas } from '../graph/GraphCanvas';
-import { buildGraphData } from '../graph/model';
 
 const RECENT_CARDS = 6;
 const ACTIVITY_DAYS = 14;
 const TOP_TAGS = 12;
 const TOP_CONNECTED = 5;
-const DAY_MS = 86_400_000;
-const ICON = { size: 18, strokeWidth: 1.6 } as const;
+const MAX_DUE = 5;
 
-function greeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 5) return 'Still up';
-  if (hour < 12) return 'Good morning';
-  if (hour < 18) return 'Good afternoon';
-  return 'Good evening';
-}
-
-interface StatProps {
-  hue: Hue;
-  icon: ReactNode;
-  label: string;
-  value: number;
-  note: string;
-  index: number;
-  onClick(): void;
-}
-
-function Stat({ hue, icon, label, value, note, index, onClick }: StatProps) {
-  return (
-    <button type="button" className={`stat-card ${hueClass(hue)}`} style={{ ['--i' as string]: index }} onClick={onClick}>
-      <span className="icon-chip">{icon}</span>
-      <span className="stat-label">{label}</span>
-      <span className={`stat-value num${value ? '' : ' is-zero'}`}>
-        <CountUp value={value} />
-      </span>
-      <span className="stat-note num">{note}</span>
-    </button>
-  );
-}
+const shortDay = (date: Date) => date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
 export function Home() {
   const notes = useStore((state) => state.notes);
   const folders = useStore((state) => state.folders);
-  const openNote = useStore((state) => state.openNote);
-  const go = useStore((state) => state.go);
-  const capture = useStore((state) => state.capture);
-  const [draft, setDraft] = useState('');
+  const today = useStore((state) => state.today);
+  const draft = useStore((state) => state.draft);
+  const { openNote, go, capture, createNote, openDay, setDraft } = useStore.getState();
 
+  const now = dateOf(today);
   const live = useMemo(() => liveNotes(notes), [notes]);
   const graph = useMemo(() => buildGraph(live), [live]);
-  const map = useMemo(() => buildGraphData(live, folders, graph, 'folder', false), [live, folders, graph]);
-  const folderName = useMemo(() => new Map(folders.map((folder) => [folder.id, folder.name])), [folders]);
+  const map = useMemo(() => buildGraphData(live, folders, graph, { includeUnlinked: false }), [live, folders, graph]);
+  const folderById = useMemo(() => new Map(folders.map((folder) => [folder.id, folder])), [folders]);
 
   const stats = useMemo(() => {
-    const now = Date.now();
-    const startOfToday = new Date().setHours(0, 0, 0, 0);
     const words = live.map((note) => ({ note, count: wordCount(note.text) }));
-    const longest = words.reduce<(typeof words)[number] | null>(
-      (best, item) => (!best || item.count > best.count ? item : best),
-      null,
-    );
-    const inbox = live.filter((note) => note.inbox);
-    const oldestInbox = inbox.reduce<number | null>(
-      (oldest, note) => (oldest === null || note.createdAt < oldest ? note.createdAt : oldest),
-      null,
-    );
+    const longest = words.reduce<(typeof words)[number] | null>((best, item) => (!best || item.count > best.count ? item : best), null);
 
     // Each note counts once, on the day it was last edited.
-    const days = Array.from({ length: ACTIVITY_DAYS }, (_, index) => ({
-      start: startOfToday - (ACTIVITY_DAYS - 1 - index) * DAY_MS,
-      count: 0,
-    }));
+    const days = Array.from({ length: ACTIVITY_DAYS }, (_, index) => {
+      const date = dateOf(today);
+      date.setDate(date.getDate() - (ACTIVITY_DAYS - 1 - index));
+      return { key: dayKey(date), date, count: 0 };
+    });
+    const byKey = new Map(days.map((day) => [day.key, day]));
     for (const note of live) {
-      const slot = Math.floor((note.updatedAt - days[0].start) / DAY_MS);
-      if (slot >= 0 && slot < ACTIVITY_DAYS) days[slot].count += 1;
+      const day = byKey.get(dayKey(new Date(note.updatedAt)));
+      if (day) day.count += 1;
     }
 
     const tagCounts = new Map<string, number>();
     for (const note of live) for (const tag of note.tags) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
 
     return {
-      editedToday: live.filter((note) => note.updatedAt >= startOfToday).length,
       words: words.reduce((sum, item) => sum + item.count, 0),
       longest: longest && longest.count > 0 ? longest : null,
-      unlinked: live.filter((note) => degree(graph, note.id) === 0).length,
-      inbox: inbox.length,
-      inboxAgeDays: oldestInbox === null ? null : Math.floor((now - oldestInbox) / DAY_MS),
+      linked: live.filter((note) => degree(graph, note.id) > 0).length,
+      inbox: live.filter((note) => note.inbox),
       days,
       busiest: Math.max(1, ...days.map((day) => day.count)),
       recentlyEdited: days.reduce((sum, day) => sum + day.count, 0),
-      tags: [...tagCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, TOP_TAGS),
+      tags: [...tagCounts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, TOP_TAGS),
       connected: [...map.nodes].sort((a, b) => b.degree - a.degree).slice(0, TOP_CONNECTED),
     };
-  }, [live, graph, map]);
+  }, [live, graph, map, today]);
 
-  const saveDraft = async () => {
-    const text = draft.trim();
-    if (!text) return;
-    await capture({ title: '', text, tags: [] });
-    setDraft('');
-  };
+  const due = useMemo(
+    () =>
+      live
+        .flatMap(tasksIn)
+        .filter((task) => !task.done && task.due !== null && task.due <= today)
+        .sort((a, b) => a.due!.localeCompare(b.due!)),
+    [live, today],
+  );
 
-  const newNote = () => void useStore.getState().createNote().then((note) => openNote(note.id));
-  const inboxNote =
-    stats.inboxAgeDays === null
-      ? 'Nothing to file'
-      : stats.inboxAgeDays === 0
-        ? 'Oldest captured today'
-        : `Oldest waiting ${plural(stats.inboxAgeDays, 'day')}`;
+  const newNote = () => report(createNote().then((note) => openNote(note.id)));
+
+  const waiting = [
+    due.length > 0 && `${plural(due.length, 'task')} due`,
+    stats.inbox.length > 0 && `${plural(stats.inbox.length, 'captured note')} to file`,
+  ].filter(Boolean);
+  const editedToday = stats.days[ACTIVITY_DAYS - 1].count;
   const mostLinks = stats.connected[0]?.degree ?? 0;
 
   return (
-    <div className="canvas scroll">
-      <div className="canvas-inner home stagger">
-        <section className="hero" style={{ ['--i' as string]: 0 }}>
+    <div className="page scroll">
+      <div className="home">
+        <section className="hero">
           <div className="hero-copy">
-            <p className="hero-date">{longDate()}</p>
             <h1>
-              <span className="grad-text">{greeting()}.</span>
+              {now.toLocaleDateString('en-GB', { weekday: 'long' })}
+              <br />
+              {now.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}
             </h1>
-            <p className="hero-line">
-              {stats.inbox > 0
-                ? `${plural(stats.inbox, 'captured note')} ${stats.inbox === 1 ? 'is' : 'are'} waiting in the inbox to be filed.`
-                : live.length === 0
-                  ? 'Your vault is empty. Write the first note, or capture a thought below.'
-                  : 'The inbox is clear. Pick up where you left off.'}
+            <p className="lead">
+              {live.length === 0
+                ? 'Your vault is empty. Write the first note, or catch a thought below.'
+                : waiting.length > 0
+                  ? `${waiting.join(' and ')}.`
+                  : 'Nothing is due and the inbox is clear.'}
             </p>
-            <div className="hero-actions">
+            <div className="button-row">
               <button type="button" className="btn btn-primary" onClick={newNote}>
-                <Plus {...ICON} />
+                <Icon name="write" />
                 New note
               </button>
-              <button type="button" className="btn" onClick={() => useStore.getState().setCaptureOpen(true)}>
-                <Zap {...ICON} />
-                Quick capture
-              </button>
-              <button type="button" className="btn" onClick={() => void useStore.getState().openToday()}>
-                <CalendarPlus {...ICON} />
+              <button type="button" className="btn" onClick={() => report(openDay(dayKey()))}>
+                <Icon name="daily" />
                 Today's note
               </button>
-              {stats.inbox > 0 && (
+              {stats.inbox.length > 0 && (
                 <button type="button" className="btn" onClick={() => go({ kind: 'notes', filter: { type: 'inbox' } })}>
-                  <Inbox {...ICON} />
-                  Review inbox
+                  <Icon name="inbox" />
+                  Sort the inbox
                 </button>
               )}
             </div>
           </div>
-          <div className="hero-map">
-            {map.edges.length > 0 ? (
-              <>
-                <GraphCanvas nodes={map.nodes} edges={map.edges} mode="3d" interactive={false} label="Your linked notes, turning slowly" />
-                <button type="button" className="hero-map-link" onClick={() => go({ kind: 'graph' })}>
-                  <Orbit size={15} strokeWidth={1.6} />
-                  Open graph
-                  <ArrowRight size={15} strokeWidth={1.6} />
-                </button>
-              </>
-            ) : (
-              <Mark size={190} alive />
-            )}
-          </div>
-        </section>
-
-        <section className="stat-row" aria-label="Vault summary" style={{ ['--i' as string]: 1 }}>
-          <Stat
-            index={0}
-            hue="blue"
-            icon={<FileText {...ICON} />}
-            label="Notes"
-            value={live.length}
-            note={`${formatCount(stats.editedToday)} edited today`}
-            onClick={() => go({ kind: 'notes', filter: { type: 'all' } })}
-          />
-          <Stat
-            index={1}
-            hue="green"
-            icon={<Type {...ICON} />}
-            label="Words written"
-            value={stats.words}
-            note={
-              stats.longest
-                ? `Longest: ${displayTitle(stats.longest.note).slice(0, 20)}, ${formatCount(stats.longest.count)}`
-                : 'Nothing written yet'
-            }
-            onClick={() => (stats.longest ? openNote(stats.longest.note.id) : newNote())}
-          />
-          <Stat
-            index={2}
-            hue="violet"
-            icon={<Link2 {...ICON} />}
-            label="Links between notes"
-            value={graph.edgeCount}
-            note={stats.unlinked ? `${plural(stats.unlinked, 'note')} not linked yet` : 'Every note is linked'}
-            onClick={() => go({ kind: 'graph' })}
-          />
-          <Stat
-            index={3}
-            hue="amber"
-            icon={<Inbox {...ICON} />}
-            label="In the inbox"
-            value={stats.inbox}
-            note={inboxNote}
-            onClick={() => go({ kind: 'notes', filter: { type: 'inbox' } })}
-          />
-        </section>
-
-        <div className="home-columns" style={{ ['--i' as string]: 2 }}>
-          <div className="home-main">
-            <section className="panel composer" aria-label="Capture">
-              <span className="icon-chip hue-orange">
-                <Zap {...ICON} />
+          {/* Two or three dots do not make a map; the mark stands in until there is one. */}
+          {map.edges.length > 2 ? (
+            <button type="button" className="hero-map" aria-label="Open the graph" onClick={() => go({ kind: 'graph' })}>
+              <GraphCanvas nodes={map.nodes} edges={map.edges} mode="galaxy" interactive={false} labels={false} label="Your linked notes, turning slowly" />
+              <span>
+                Open graph
+                <Icon name="right" size={14} />
               </span>
+            </button>
+          ) : (
+            <div className="hero-map">
+              <Mark size={170} />
+            </div>
+          )}
+        </section>
+
+        <section className="figures" aria-label="Vault summary">
+          <button type="button" onClick={() => go({ kind: 'notes', filter: { type: 'all' } })}>
+            <strong>{formatCount(live.length)}</strong> {live.length === 1 ? 'note' : 'notes'}
+            <span>{editedToday ? `${formatCount(editedToday)} edited today` : 'None edited today'}</span>
+          </button>
+          <button type="button" onClick={() => (stats.longest ? openNote(stats.longest.note.id) : newNote())}>
+            <strong>{formatCount(stats.words)}</strong> words
+            <span>{stats.longest ? `Longest: ${displayTitle(stats.longest.note)}` : 'Nothing written yet'}</span>
+          </button>
+          <button type="button" onClick={() => go({ kind: 'graph' })}>
+            <strong>{formatCount(graph.edgeCount)}</strong> {graph.edgeCount === 1 ? 'link' : 'links'}
+            <span>
+              <i className="meter" style={{ ['--part' as string]: live.length ? stats.linked / live.length : 0 }} />
+              {formatCount(stats.linked)} of {formatCount(live.length)} notes
+            </span>
+          </button>
+        </section>
+
+        <div className="home-columns">
+          <div className="home-main">
+            <section className="composer" aria-label="Capture">
+              {draft.title && <strong>{draft.title}</strong>}
               <textarea
                 aria-label="Capture a thought"
-                placeholder="Capture a thought. It goes to the inbox."
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
+                placeholder="Catch a thought. It goes to the inbox."
+                value={draft.text}
+                onChange={(event) => setDraft({ text: event.target.value })}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter' && event.ctrlKey) void saveDraft();
+                  if (event.key === 'Enter' && event.ctrlKey) report(capture());
                 }}
               />
-              <div className="composer-foot">
-                <span className="kbd">Ctrl Enter to save</span>
-                <button type="button" className="btn btn-primary" disabled={!draft.trim()} onClick={() => void saveDraft()}>
+              <footer>
+                <kbd>Ctrl Enter</kbd>
+                <button type="button" className="btn btn-primary" disabled={!draft.text.trim()} onClick={() => report(capture())}>
                   Save to inbox
                 </button>
-              </div>
+              </footer>
             </section>
+
+            {due.length > 0 && (
+              <section>
+                <div className="section-head">
+                  <h2>Due</h2>
+                  <button type="button" className="text-btn" onClick={() => go({ kind: 'tasks' })}>
+                    All tasks
+                  </button>
+                </div>
+                <div className="due-list">
+                  {due.slice(0, MAX_DUE).map((task) => (
+                    <TaskLine key={`${task.noteId}-${task.index}`} task={task} />
+                  ))}
+                </div>
+              </section>
+            )}
 
             <section>
               <div className="section-head">
                 <h2>Recently edited</h2>
                 {live.length > RECENT_CARDS && (
-                  <button type="button" className="btn-text" onClick={() => go({ kind: 'notes', filter: { type: 'all' } })}>
-                    View all {formatCount(live.length)}
+                  <button type="button" className="text-btn" onClick={() => go({ kind: 'notes', filter: { type: 'all' } })}>
+                    All {formatCount(live.length)}
                   </button>
                 )}
               </div>
-              {live.length === 0 ? (
-                <p className="empty">No notes yet. Capture a thought above, or press Ctrl N to start writing.</p>
-              ) : (
-                <div className="note-cards">
-                  {live.slice(0, RECENT_CARDS).map((note, index) => (
+              {live.length === 0 && <p className="quiet">No notes yet. Press Ctrl N to start writing.</p>}
+              <div className="note-cards">
+                {live.slice(0, RECENT_CARDS).map((note) => {
+                  const folder = note.folderId ? folderById.get(note.folderId) : undefined;
+                  return (
                     <button
                       key={note.id}
                       type="button"
-                      className={`note-card ${hueClass(note.folderId ? hueFor(note.folderId) : 'slate')}`}
-                      style={{ ['--i' as string]: index }}
+                      className={`note-card ${hueClass(folder ? folderHue(folder) : 'grey')}`}
                       onClick={() => openNote(note.id)}
                     >
-                      <span className="title">{displayTitle(note)}</span>
-                      <span className="snippet">{snippet(note, 160) || 'No more text'}</span>
-                      <span className="meta">
-                        {note.tags.slice(0, 2).map((tag) => (
-                          <span key={tag} className={`chip ${hueClass(hueFor(tag))}`}>
-                            {tag}
-                          </span>
-                        ))}
-                        <span className="where">
-                          {note.folderId ? folderName.get(note.folderId) : note.inbox ? 'Inbox' : ''}
-                        </span>
-                        <span className="when num">{formatWhen(note.updatedAt)}</span>
+                      <strong>{displayTitle(note)}</strong>
+                      <span className="note-card-text">{snippet(note, 160) || 'No more text'}</span>
+                      <span className="note-card-foot">
+                        <Icon name={note.inbox ? 'inbox' : 'folder'} size={15} filled />
+                        {folder?.name ?? (note.inbox ? 'Inbox' : 'No folder')}
+                        <time>{formatWhen(note.updatedAt)}</time>
                       </span>
                     </button>
-                  ))}
-                </div>
-              )}
+                  );
+                })}
+              </div>
             </section>
           </div>
 
-          <div className="home-side">
-            <section className="panel side-card">
+          <aside className="home-side">
+            <section>
               <div className="section-head">
                 <h2>Last {ACTIVITY_DAYS} days</h2>
-                <span className="meta num">{plural(stats.recentlyEdited, 'note')} edited</span>
+                <span className="quiet">{plural(stats.recentlyEdited, 'note')} edited</span>
               </div>
-              <div className="bars" role="img" aria-label={`Notes by the day they were last edited, over ${ACTIVITY_DAYS} days`}>
+              <div className="bars" role="group" aria-label="Notes by the day they were last edited">
                 {stats.days.map((day, index) => (
-                  <span
-                    key={day.start}
+                  <button
+                    key={day.key}
+                    type="button"
                     className={index === ACTIVITY_DAYS - 1 ? 'is-today' : undefined}
                     style={{ ['--h' as string]: day.count / stats.busiest, ['--i' as string]: index }}
-                    title={`${new Date(day.start).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}: ${plural(day.count, 'note')}`}
-                  />
+                    title={`${shortDay(day.date)}: ${plural(day.count, 'note')}`}
+                    aria-label={`${shortDay(day.date)}, ${plural(day.count, 'note')}. Open in the calendar`}
+                    onClick={() => go({ kind: 'calendar', day: day.key })}
+                  >
+                    <i />
+                  </button>
                 ))}
               </div>
               <div className="bars-axis">
-                <span>{new Date(stats.days[0].start).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>
+                <span>{shortDay(stats.days[0].date)}</span>
                 <span>Today</span>
               </div>
             </section>
 
-            <section className="panel side-card">
+            <section>
               <div className="section-head">
                 <h2>Most connected</h2>
-                {mostLinks > 0 && (
-                  <button type="button" className="btn-text" onClick={() => go({ kind: 'graph' })}>
-                    Open graph
-                  </button>
-                )}
               </div>
               {mostLinks === 0 ? (
-                <p className="side-empty">
-                  Wrap a note's title in double square brackets to link two notes. The most linked notes gather here.
-                </p>
+                <p className="quiet">Wrap a note's title in double square brackets to link two notes. The most linked ones gather here.</p>
               ) : (
                 <ul className="rank">
                   {stats.connected.map((node) => (
                     <li key={node.id}>
-                      <button type="button" className={hueClass(node.hue)} onClick={() => openNote(node.id)}>
-                        <span className="name">{node.title}</span>
-                        <span className="links num">{node.degree}</span>
-                        <span className="track">
-                          <i style={{ width: `${(node.degree / mostLinks) * 100}%` }} />
-                        </span>
+                      <button type="button" className={hueClass(node.hue)} title={plural(node.degree, 'link')} onClick={() => openNote(node.id)}>
+                        <span>{node.title}</span>
+                        <b>{node.degree}</b>
+                        <i style={{ width: `${(node.degree / mostLinks) * 100}%` }} />
                       </button>
                     </li>
                   ))}
@@ -331,26 +269,21 @@ export function Home() {
             </section>
 
             {stats.tags.length > 0 && (
-              <section className="panel side-card">
+              <section>
                 <div className="section-head">
                   <h2>Tags</h2>
                 </div>
-                <div className="tag-cloud">
+                <div className="tag-line">
                   {stats.tags.map(([tag, count]) => (
-                    <button
-                      key={tag}
-                      type="button"
-                      className={`chip ${hueClass(hueFor(tag))}`}
-                      onClick={() => go({ kind: 'notes', filter: { type: 'tag', tag } })}
-                    >
+                    <button key={tag} type="button" className={`tag ${hueClass(hueFor(tag))}`} onClick={() => go({ kind: 'notes', filter: { type: 'tag', tag } })}>
                       {tag}
-                      <span className="num">{count}</span>
+                      <span>{count}</span>
                     </button>
                   ))}
                 </div>
               </section>
             )}
-          </div>
+          </aside>
         </div>
       </div>
     </div>

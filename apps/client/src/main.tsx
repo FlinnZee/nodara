@@ -1,34 +1,88 @@
-import '@fontsource-variable/geist/wght.css';
-import '@fontsource-variable/geist-mono/wght.css';
+import '@fontsource-variable/literata/wght.css';
+import '@fontsource-variable/literata/wght-italic.css';
+import '@fontsource-variable/onest/wght.css';
+import '@fontsource/commit-mono/400.css';
 import './styles/tokens.css';
-import './styles/app.css';
+import './styles/base.css';
+import './styles/frame.css';
 import './styles/home.css';
 import './styles/graph.css';
+import './styles/notes.css';
+import './styles/plan.css';
+import './styles/settings.css';
 import './styles/gate.css';
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
 import { useStore } from './app/store';
-import { initBackend } from './lib/backend';
+import { Titlebar } from './app/Titlebar';
+import { backend, initBackend } from './lib/backend';
+import { messageOf } from './lib/text';
 
 const root = createRoot(document.getElementById('root')!);
 
+/** Everything goes to disk before the window closes. Only the person can decide to lose something. */
+async function mayClose(): Promise<boolean> {
+  const { phase, settle, unkeptKey } = useStore.getState();
+  if (unkeptKey) {
+    return backend().confirm('This recovery key is shown only once. Close Nodara without keeping it?', 'Close anyway');
+  }
+  if (phase !== 'ready' || (await settle())) return true;
+  return backend().confirm('Your last changes could not be saved. Close Nodara and lose them?', 'Close and lose them');
+}
+
+/**
+ * The page must never load again or lead elsewhere: unsaved edits, and the recovery key while it
+ * is on screen, exist only in it. The reload keys are switched off in tauri.conf.json.
+ */
+function stayOnPage(): void {
+  // The menu of a page offers Refresh. The menu of a text field and of selected text does not.
+  window.addEventListener('contextmenu', (event) => {
+    const editable = event.target instanceof Element && event.target.closest('input, textarea, [contenteditable="true"]');
+    if (!editable && getSelection()?.isCollapsed !== false) event.preventDefault();
+  });
+  // A file dropped where nothing takes it would open in place of the app.
+  for (const name of ['dragover', 'drop'] as const) {
+    window.addEventListener(name, (event) => {
+      if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
+    });
+  }
+}
+
+function CannotStart({ error }: { error: unknown }) {
+  return (
+    <p style={{ maxWidth: 640, padding: 24, lineHeight: 1.6, overflowWrap: 'anywhere' }}>
+      Nodara could not start. {messageOf(error)}
+    </p>
+  );
+}
+
 initBackend()
-  .then(async (backend) => {
+  .then(async (native) => {
+    stayOnPage();
     // The window starts hidden so it never shows an unstyled frame.
-    void backend.showWindow();
-    await backend.onClose(() => useStore.getState().flush());
-    await backend.onQuickCapture(() => {
+    void native.showWindow();
+    await native.onClose(mayClose);
+    await native.onQuickCapture(() => {
       if (useStore.getState().phase === 'ready') useStore.getState().setCaptureOpen(true);
     });
-    await useStore.getState().boot();
+    try {
+      await useStore.getState().boot();
+    } catch (error) {
+      // The window has no frame of its own, so without the title bar it could not be moved or closed.
+      root.render(
+        <>
+          <Titlebar bare />
+          <CannotStart error={error} />
+        </>,
+      );
+      return;
+    }
     root.render(
       <StrictMode>
         <App />
       </StrictMode>,
     );
   })
-  .catch((error: unknown) => {
-    root.render(<p style={{ padding: 24 }}>Nodara could not start: {String(error)}</p>);
-  });
+  .catch((error: unknown) => root.render(<CannotStart error={error} />));

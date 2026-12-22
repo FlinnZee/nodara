@@ -4,28 +4,38 @@ Your Ideas. Your Universe.
 
 A private, offline-first workspace for notes and connected ideas. Created and developed by TK NiRMAL.
 
-This repository holds the first Windows release.
+This repository holds the Windows release, version 0.3.0.
 
 ## What is built
 
 - Encrypted local vault: password setup, unlock, lock, password change, and a one-time recovery key.
-- Notes with a rich-text editor and a Markdown source view of the same document.
-- `[[Wiki links]]` between notes, backlinks and unresolved links.
-- Graph (Ctrl G): the vault's links drawn four ways. Galaxy (3D, turns and zooms), Network (flat),
-  Radial (rings around one note) and Mind map (branches from one note). Colour by folder or tag.
-- Folders (nested), tags, favorites, inbox, daily notes, trash with restore and permanent delete.
+- Notes with a rich-text editor (headings, lists, checklists, tables, quotes, code, images) and a
+  Markdown source view of the same document. Type `/` for a menu of blocks.
+- Two notes side by side, and a focus mode that hides everything else.
+- Earlier versions of every note, compared with the current text and restored with one click.
+- `[[Wiki links]]` between notes, with a preview on hover, backlinks, unresolved links and mentions
+  that are not linked yet.
+- Graph (Ctrl 5): the vault's links drawn six ways. Galaxy (turns in depth), Network (flat),
+  Clusters (one circle for each folder or tag), Radial (rings around one note), Mind map (branches
+  that fold) and Timeline (by the day of the last edit). Find a note in the map, drag notes, zoom,
+  and colour by folder or tag.
+- Tasks: every checklist item in every note on one page, grouped by due date.
+- Calendar: notes by the day they were last edited, due tasks, and one daily note for each day.
+- Folders (nested, each with a colour), tags, favorites, inbox, daily notes, trash with restore and permanent delete.
 - Quick capture inside the app (Ctrl Shift N) and from any Windows app through a global shortcut
-  (Ctrl Alt Space by default, changeable in Settings).
-- Local search with `tag:`, `folder:`, `is:favorite`, `is:inbox`, `modified:7d` filters and quoted phrases (Ctrl K).
+  (Ctrl Alt Space, or Ctrl Alt Shift Space while another app has that one; changeable in Settings).
+- Local search with `tag:`, `folder:`, `is:favorite`, `is:inbox`, `modified:7d` filters and quoted phrases (Ctrl K). The same box runs commands after `>`.
 - Export to a Markdown folder or one JSON file; import of Markdown and plain-text files.
-- Light, dark and system themes on tinted palettes, five accent colours, comfortable and compact
-  density, three editor widths. Motion throughout, switched off when Windows asks for reduced motion.
-- A welcome tour after vault setup, replayable from Settings, About.
+- Encrypted backup of the whole vault to one file, opened again on a computer without a vault.
+- Five colour themes (Marine, Bordeaux, Cobalt, Saffron, Mist), each in light and dark; three note
+  typefaces, comfortable and compact density, three editor widths. Motion is switched off when
+  Windows asks for reduced motion.
+- A welcome tour and a short guide of linked notes after vault setup. Settings, About replays the tour.
 
 ## What is not built yet
 
-Accounts, cloud sync, multi-device, Book Studio, revision history, tables, math, images and attachments,
-a slash menu, auto-update, recovery-key rotation, and every platform other than Windows.
+Accounts, cloud sync, multi-device, Book Studio, math, attachments other than images, auto-update,
+recovery-key rotation, and every platform other than Windows.
 See [docs/limitations.md](docs/limitations.md).
 
 ## Build
@@ -40,7 +50,7 @@ pnpm --filter @nodara/client tauri build
 Output:
 
 - `apps/client/src-tauri/target/release/nodara.exe`
-- `apps/client/src-tauri/target/release/bundle/nsis/Nodara_0.2.0_x64-setup.exe`
+- `apps/client/src-tauri/target/release/bundle/nsis/Nodara_0.3.0_x64-setup.exe`
 
 ## Develop and test
 

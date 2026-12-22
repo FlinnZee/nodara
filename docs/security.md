@@ -3,10 +3,12 @@
 ## Model
 
 Nodara protects note content at rest on the device. Someone who copies `nodara.db` without the
-password or the recovery key cannot read titles, bodies, tags or folder names.
+password or the recovery key cannot read titles, bodies, tags, folder names, images or earlier
+versions. The same holds for a backup file.
 
 It does not protect against software running as the same Windows user while the vault is unlocked,
-and it does not hide how many notes exist or when they were changed.
+and it does not hide how many notes, images and versions exist, how large they are, or when they
+were changed.
 
 ## Keys
 
@@ -22,14 +24,15 @@ and it does not hide how many notes exist or when they were changed.
 
 Each record is sealed with XChaCha20-Poly1305 under a fresh random 192-bit nonce. The associated
 data binds the ciphertext to its table and record id (`nodara:v1:{table}:{id}`), so a ciphertext
-moved to another row fails to open. A record that fails to open is reported and left untouched on
+moved to another row fails to open. Earlier versions are bound to their note and the time they were
+saved, and images to their id, in the same way. A record that fails to open is reported and left untouched on
 disk; it is never overwritten or deleted automatically.
 
 ## Stored unencrypted
 
-Record ids (random), revision numbers, created, updated and deleted timestamps, key-derivation
-parameters and salts, the capture shortcut, and interface preferences (theme, density, editor
-width, sort order).
+Record, version and image ids (random) and sizes, which version belongs to which note, revision
+numbers, created, updated and deleted timestamps, key-derivation parameters and salts, the capture
+shortcut, and interface preferences (theme, colours, typeface, density, editor width, sort order).
 
 ## Things to know
 
@@ -38,9 +41,13 @@ width, sort order).
 - Recovery with the recovery key sets a new password. The recovery key itself cannot be rotated in
   this release.
 - If both the password and the recovery key are lost, the notes cannot be recovered by anyone.
-- Exported Markdown and JSON files are plain text. They are not encrypted.
-- Permanent delete removes the row. SQLite may keep the old ciphertext in free pages until the file
-  is next compacted; that data remains encrypted.
+- Exported Markdown and JSON files, and the images beside them, are plain. They are not encrypted.
+- A backup opens with the password and the recovery key that were current when it was made. Changing
+  the password later does not change older backups.
+- Permanent delete removes the note, its earlier versions and the images nothing else shows, and
+  overwrites them in the database file. Backups made earlier still hold them, and the drive itself
+  may keep old blocks for a while; that data remains encrypted.
+- After a password change the old password no longer opens the database file, only older backups.
 - The cryptography uses the RustCrypto `argon2` and `chacha20poly1305` crates. This code has not had
   an independent security audit.
 
@@ -50,4 +57,7 @@ width, sort order).
 password; a tampered ciphertext, a wrong key, or a record moved to another id fails to open;
 plaintext does not appear in the database file; the recovery key restores access and sets a new
 password; changing the password requires the current one; a database from a newer version is
-refused.
+refused; earlier versions and images are sealed and cannot be read while the vault is locked; a
+backup opens only with its own password and never replaces a vault that has been written to; a
+damaged backup is refused and changes nothing; replaced passwords and deleted notes leave the
+database file; permanent delete takes only the images no other note or version shows.

@@ -1,4 +1,4 @@
-import { displayTitle } from './text';
+import { displayTitle, readable } from './text';
 import type { Folder, Note } from './types';
 
 const DAY_MS = 86_400_000;
@@ -103,7 +103,7 @@ export function searchNotes(notes: Note[], folders: Folder[], input: string, now
       if (inBody) score += 1;
     }
     if (!matched) continue;
-    const snippet = query.terms.map((term) => snippetFor(note.text, term)).find(Boolean) ?? null;
+    const snippet = query.terms.map((term) => snippetFor(readable(note.text), term)).find(Boolean) ?? null;
     hits.push({ note, snippet, score });
   }
   return hits.sort((a, b) => b.score - a.score || b.note.updatedAt - a.note.updatedAt);

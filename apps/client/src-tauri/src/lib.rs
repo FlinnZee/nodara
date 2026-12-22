@@ -4,12 +4,30 @@ mod database;
 mod error;
 mod vault;
 
-use tauri::Manager;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::ShortcutState;
 
-use commands::AppState;
+use commands::{AppState, OpenFailure};
 use database::Database;
+use error::Error;
 use vault::Vault;
+
+/// Opens the vault's file, or says in words for the person why it cannot be opened.
+fn open_vault(app: &AppHandle) -> Result<Vault, String> {
+    let data_dir = app.path().app_data_dir().map_err(|error| error.to_string())?;
+    let opened = std::fs::create_dir_all(&data_dir)
+        .map_err(Error::from)
+        .and_then(|()| Database::open(&data_dir.join("nodara.db")));
+    match opened {
+        Ok(database) => Ok(Vault::new(database)),
+        Err(error @ Error::NewerSchema) => Err(error.to_string()),
+        Err(error) => Err(format!(
+            "The vault in {} cannot be read. {error}. If you have a backup, move everything in that \
+             folder to a safe place, start Nodara again and open the backup.",
+            data_dir.display()
+        )),
+    }
+}
 
 pub fn run() {
     tauri::Builder::default()
@@ -28,11 +46,16 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
-            let data_dir = app.path().app_data_dir()?;
-            std::fs::create_dir_all(&data_dir)?;
-            let database = Database::open(&data_dir.join("nodara.db"))?;
-            app.manage(AppState::new(Vault::new(database)));
-            commands::restore_shortcut(app.handle());
+            match open_vault(app.handle()) {
+                Ok(vault) => {
+                    app.manage(AppState::new(vault));
+                    commands::restore_shortcut(app.handle());
+                }
+                // Failing here would end the app without a word, so the window opens and says why.
+                Err(error) => {
+                    app.manage(OpenFailure(error));
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -46,7 +69,14 @@ pub fn run() {
             commands::record_save,
             commands::document_trash,
             commands::document_restore,
-            commands::record_purge,
+            commands::documents_purge,
+            commands::folder_purge,
+            commands::version_list,
+            commands::version_snapshot,
+            commands::attachment_save,
+            commands::attachment_load,
+            commands::backup_write,
+            commands::backup_restore,
             commands::export_write,
             commands::import_read,
             commands::text_file_save,

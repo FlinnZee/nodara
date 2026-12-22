@@ -1,8 +1,17 @@
-import type { ImportResult, RawRecord, RecordKind, SavedMeta, ShortcutStatus } from './types';
+import type { ExportFile, ImportResult, RawRecord, RecordKind, SavedMeta, ShortcutStatus } from './types';
+
+/** A kind of file, as the open and save dialogs offer it. */
+export interface FileKind {
+  name: string;
+  extensions: string[];
+}
+
+export const BACKUP_FILE: FileKind = { name: 'Nodara backup', extensions: ['nodara'] };
 
 /** Everything the interface asks of the native core. */
 export interface Backend {
-  vaultState(): Promise<{ exists: boolean; unlocked: boolean }>;
+  /** `replaceable`: the vault came from a backup and nothing has been written since, so another may take its place. */
+  vaultState(): Promise<{ exists: boolean; unlocked: boolean; replaceable: boolean }>;
   vaultCreate(password: string): Promise<string>;
   vaultUnlock(password: string): Promise<void>;
   vaultRecover(recoveryKey: string, newPassword: string): Promise<void>;
@@ -12,20 +21,39 @@ export interface Backend {
   recordSave(kind: RecordKind, id: string, payload: unknown, touch: boolean): Promise<SavedMeta>;
   documentTrash(id: string): Promise<number>;
   documentRestore(id: string): Promise<void>;
-  recordPurge(kind: RecordKind, id: string): Promise<void>;
-  exportWrite(directory: string, files: { path: string; content: string }[]): Promise<number>;
+  folderPurge(id: string): Promise<void>;
+  /** Deletes notes for good, with their versions and the images no other note or version shows. */
+  documentsPurge(ids: string[]): Promise<void>;
+  /** Earlier states of a note, newest first. */
+  versionList(id: string): Promise<{ savedAt: number; payload: unknown }[]>;
+  /** Keeps the saved state of a note as a version. */
+  versionSnapshot(id: string): Promise<void>;
+  attachmentSave(id: string, type: string, bytes: Uint8Array): Promise<void>;
+  attachmentLoad(id: string): Promise<{ type: string; bytes: Uint8Array }>;
+  /** Writes an encrypted copy of the whole vault. */
+  backupWrite(path: string): Promise<void>;
+  /** Brings a backup in on a device without a vault, or with a replaceable one. */
+  backupRestore(path: string): Promise<void>;
+  exportWrite(directory: string, files: ExportFile[]): Promise<number>;
   importRead(paths: string[]): Promise<ImportResult>;
   textFileSave(path: string, content: string): Promise<void>;
   captureShortcut(): Promise<ShortcutStatus>;
   captureShortcutSet(accelerator: string): Promise<ShortcutStatus>;
   pickFolder(): Promise<string | null>;
   pickImportFiles(): Promise<string[]>;
-  pickSavePath(defaultName: string): Promise<string | null>;
+  pickBackupFile(): Promise<string | null>;
+  /** Windows adds the extension when the person leaves it out. */
+  pickSavePath(defaultName: string, kind: FileKind): Promise<string | null>;
   confirm(message: string, action: string): Promise<boolean>;
   onQuickCapture(handler: () => void): Promise<() => void>;
-  /** Runs `flush` before the window closes, so pending edits reach disk. */
-  onClose(flush: () => Promise<void>): Promise<void>;
+  /** Asks `mayClose` before the window closes, so pending edits reach the disk. False keeps it open. */
+  onClose(mayClose: () => Promise<boolean>): Promise<void>;
   showWindow(): Promise<void>;
+  minimizeWindow(): Promise<void>;
+  toggleMaximizeWindow(): Promise<void>;
+  closeWindow(): Promise<void>;
+  /** Reports whether the window is maximised, now and on every change. */
+  onMaximized(handler: (maximized: boolean) => void): Promise<() => void>;
 }
 
 async function createTauriBackend(): Promise<Backend> {
@@ -48,7 +76,18 @@ async function createTauriBackend(): Promise<Backend> {
     recordSave: (kind, id, payload, touch) => invoke('record_save', { kind, id, payload, touch }),
     documentTrash: (id) => invoke('document_trash', { id }),
     documentRestore: (id) => invoke('document_restore', { id }),
-    recordPurge: (kind, id) => invoke('record_purge', { kind, id }),
+    folderPurge: (id) => invoke('folder_purge', { id }),
+    documentsPurge: (ids) => invoke('documents_purge', { ids }),
+    versionList: (id) => invoke('version_list', { id }),
+    versionSnapshot: (id) => invoke('version_snapshot', { id }),
+    attachmentSave: (id, type, bytes) => invoke('attachment_save', bytes, { headers: { 'x-id': id, 'x-type': type } }),
+    attachmentLoad: async (id) => {
+      const framed = new Uint8Array(await invoke<ArrayBuffer>('attachment_load', { id }));
+      const start = 1 + framed[0];
+      return { type: new TextDecoder().decode(framed.subarray(1, start)), bytes: framed.subarray(start) };
+    },
+    backupWrite: (path) => invoke('backup_write', { path }),
+    backupRestore: (path) => invoke('backup_restore', { path }),
     exportWrite: (directory, files) => invoke('export_write', { directory, files }),
     importRead: (paths) => invoke('import_read', { paths }),
     textFileSave: (path, content) => invoke('text_file_save', { path, content }),
@@ -63,15 +102,32 @@ async function createTauriBackend(): Promise<Backend> {
       if (!picked) return [];
       return Array.isArray(picked) ? picked : [picked];
     },
-    pickSavePath: (defaultName) => dialog.save({ defaultPath: defaultName }),
+    pickBackupFile: async () => {
+      // A backup that was given another ending can still be found under all files.
+      const filters = [BACKUP_FILE, { name: 'All files', extensions: ['*'] }];
+      const picked = await dialog.open({ multiple: false, filters });
+      return typeof picked === 'string' ? picked : null;
+    },
+    pickSavePath: (defaultName, kind) => dialog.save({ defaultPath: defaultName, filters: [kind] }),
     confirm: (message, action) =>
       dialog.ask(message, { title: 'Nodara', kind: 'warning', okLabel: action, cancelLabel: 'Cancel' }),
     onQuickCapture: (handler) => listen('quick-capture', handler),
-    onClose: async (flush) => {
-      // Tauri closes the window once this handler settles.
-      await getCurrentWindow().onCloseRequested(flush);
+    onClose: async (mayClose) => {
+      // Tauri closes the window once this handler settles, unless it was told not to.
+      await getCurrentWindow().onCloseRequested(async (event) => {
+        if (!(await mayClose())) event.preventDefault();
+      });
     },
     showWindow: () => getCurrentWindow().show(),
+    minimizeWindow: () => getCurrentWindow().minimize(),
+    toggleMaximizeWindow: () => getCurrentWindow().toggleMaximize(),
+    closeWindow: () => getCurrentWindow().close(),
+    onMaximized: async (handler) => {
+      const current = getCurrentWindow();
+      const report = async () => handler(await current.isMaximized());
+      await report();
+      return current.onResized(() => void report());
+    },
   };
 }
 

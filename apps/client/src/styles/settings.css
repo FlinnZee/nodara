@@ -1,0 +1,171 @@
+.settings .segmented.is-large {
+  margin: 20px 0 14px;
+}
+.setting {
+  display: grid;
+  grid-template-columns: minmax(0, 250px) minmax(0, 1fr);
+  gap: 18px 44px;
+  padding: 26px 0;
+  border-bottom: 1px solid var(--line);
+}
+.setting:last-child {
+  border-bottom: 0;
+}
+.setting h2 {
+  margin-bottom: 5px;
+  font-size: 16px;
+}
+.setting-about {
+  color: var(--muted);
+  font-size: 14px;
+}
+.setting-body {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 12px;
+}
+.setting-body p {
+  max-width: 58ch;
+}
+.setting-body form {
+  display: grid;
+  gap: 7px;
+  width: min(360px, 100%);
+}
+.setting-body form .btn {
+  margin-top: 8px;
+}
+.setting-body form label:not(:first-child) {
+  margin-top: 7px;
+}
+.palettes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 14px;
+  width: 100%;
+}
+.palette-choice {
+  display: grid;
+  gap: 7px;
+  font-weight: 500;
+}
+/* The app in miniature: the frame, a button in it, and the page with a line of text and a link. */
+.palette-face {
+  display: grid;
+  grid-template-columns: 30% 1fr;
+  height: 92px;
+  padding: 5px;
+  border-radius: 11px;
+  background: var(--frame);
+  outline: 1px solid var(--line);
+  outline-offset: -1px;
+}
+.palette-face > b {
+  width: 74%;
+  height: 11px;
+  margin: 6px 0 0 3px;
+  border-radius: 4px;
+  background: var(--spark);
+}
+.palette-face > span {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  padding: 11px 10px;
+  border-radius: 7px;
+  background: var(--ground);
+}
+.palette-face i {
+  width: 78%;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--text);
+}
+.palette-face i + i {
+  width: 54%;
+  background: var(--edge);
+}
+.palette-face i + i + i {
+  width: 34%;
+  height: 12px;
+  border-radius: 4px;
+  background: var(--accent);
+}
+.palette-choice[aria-pressed='true'] .palette-face {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.faces {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+}
+.faces button {
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+  font-size: 15.5px;
+}
+.faces button:hover {
+  border-color: var(--edge);
+}
+.faces button[aria-pressed='true'] {
+  border-color: var(--accent-text);
+  outline: 1px solid var(--accent-text);
+}
+.shortcut-box {
+  min-width: 220px;
+  padding: 12px 18px;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  background: var(--panel);
+  font-family: var(--mono);
+}
+.shortcut-box.is-recording {
+  border-color: var(--accent-text);
+  outline: 1px solid var(--accent-text);
+}
+.keys {
+  width: 100%;
+}
+.keys > div {
+  display: grid;
+  grid-template-columns: 170px 1fr;
+  gap: 14px;
+  padding: 6px 0;
+}
+.keys kbd {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--well);
+}
+.credit {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+.credit strong {
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+.credit p {
+  margin-top: 6px;
+  color: var(--muted);
+}
+.licenses {
+  width: 100%;
+  border-collapse: collapse;
+}
+.licenses :is(th, td) {
+  padding: 6px 12px 6px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+.licenses th {
+  color: var(--muted);
+  font-weight: 500;
+}

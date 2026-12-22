@@ -11,13 +11,19 @@ export interface LinkGraph {
   edgeCount: number;
 }
 
-/** Resolves [[Title]] references between live notes. Titles match without regard to case. */
-export function buildGraph(notes: Note[]): LinkGraph {
+/** Note ids by title in lower case. When two notes share a title, links mean the older one. */
+export function indexTitles(notes: Note[]): Map<string, string> {
   const byTitle = new Map<string, string>();
   for (const note of [...notes].sort((a, b) => a.createdAt - b.createdAt)) {
     const key = displayTitle(note).toLowerCase();
     if (!byTitle.has(key)) byTitle.set(key, note.id);
   }
+  return byTitle;
+}
+
+/** Resolves [[Title]] references between live notes. Titles match without regard to case. */
+export function buildGraph(notes: Note[]): LinkGraph {
+  const byTitle = indexTitles(notes);
 
   const graph: LinkGraph = { outgoing: new Map(), incoming: new Map(), unresolved: new Map(), edgeCount: 0 };
   for (const note of notes) {

@@ -1,16 +1,20 @@
 import { MarkdownManager } from '@tiptap/markdown';
+import Image from '@tiptap/extension-image';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
-import type { Extensions, JSONContent } from '@tiptap/react';
+import { TableKit } from '@tiptap/extension-table';
+import type { AnyExtension, Extensions, JSONContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { displayTitle, docFromText, emptyDoc } from './text';
+import { displayTitle, docFromText, emptyDoc, firstCharacters } from './text';
 import type { Note } from './types';
 
 /** The document schema, shared by the editor and by Markdown conversion. */
-export function schemaExtensions(): Extensions {
+export function schemaExtensions(image: AnyExtension = Image): Extensions {
   return [
     StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
     TaskList,
     TaskItem.configure({ nested: true }),
+    TableKit.configure({ table: { resizable: false } }),
+    image,
   ];
 }
 
@@ -111,10 +115,11 @@ export function parseMarkdownFile(fileName: string, content: string): ParsedFile
 /** A file name that is safe on Windows and keeps the title readable. */
 export function safeFileName(title: string): string {
   const cleaned = title
-    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ')
+    .replace(/[\\/:*?"<>|\p{Cc}\p{Cs}]/gu, ' ')
     .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/[. ]+$/, '');
-  const reserved = /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(cleaned);
-  return (reserved ? `${cleaned} note` : cleaned).slice(0, 96) || 'Untitled';
+    .trim();
+  // Cut first: Windows allows no dot or space at the end, wherever the cut falls.
+  const name = firstCharacters(cleaned, 96).replace(/[. ]+$/, '');
+  const reserved = /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(name);
+  return reserved ? `${name} note` : name || 'Untitled';
 }

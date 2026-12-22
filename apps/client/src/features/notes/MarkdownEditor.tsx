@@ -6,6 +6,7 @@ import { EditorView, keymap, placeholder } from '@codemirror/view';
 import type { JSONContent } from '@tiptap/react';
 import { tags } from '@lezer/highlight';
 import { useEffect, useRef } from 'react';
+import { beforeSaving } from '../../app/store';
 import { fromMarkdown, toMarkdown } from '../../lib/markdown';
 
 const PARSE_DELAY_MS = 300;
@@ -15,9 +16,9 @@ const highlight = HighlightStyle.define([
   { tag: tags.strong, fontWeight: '600' },
   { tag: tags.emphasis, fontStyle: 'italic' },
   { tag: tags.strikethrough, textDecoration: 'line-through' },
-  { tag: [tags.link, tags.url], color: 'var(--hue)' },
+  { tag: [tags.link, tags.url], color: 'var(--accent-text)' },
   { tag: [tags.monospace, tags.quote], color: 'var(--muted)' },
-  { tag: [tags.processingInstruction, tags.contentSeparator, tags.meta], color: 'var(--faint)' },
+  { tag: [tags.processingInstruction, tags.contentSeparator, tags.meta], color: 'var(--muted)' },
 ]);
 
 interface MarkdownEditorProps {
@@ -54,7 +55,7 @@ export function MarkdownEditor({ doc, onChange }: MarkdownEditorProps) {
           markdown(),
           syntaxHighlighting(highlight),
           EditorView.lineWrapping,
-          placeholder('Write Markdown…'),
+          placeholder('Write Markdown'),
           EditorView.contentAttributes.of({ 'aria-label': 'Note body as Markdown', spellcheck: 'true' }),
           EditorView.updateListener.of((update) => {
             if (!update.docChanged) return;
@@ -66,7 +67,9 @@ export function MarkdownEditor({ doc, onChange }: MarkdownEditorProps) {
       }),
     });
     view.focus();
+    const release = beforeSaving(commit);
     return () => {
+      release();
       // Leaving Markdown mode must not drop the last keystrokes.
       commit();
       view.destroy();

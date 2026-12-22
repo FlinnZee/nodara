@@ -1,4 +1,5 @@
 import type { JSONContent } from '@tiptap/react';
+import type { Hue } from './colour';
 
 /** The encrypted body of a note. Everything here is sealed before it reaches disk. */
 export interface NotePayload {
@@ -26,6 +27,8 @@ export interface Note extends NotePayload {
 export interface FolderPayload {
   name: string;
   parentId: string | null;
+  /** Chosen colour. Without one, the folder gets a stable colour from its id. */
+  colour?: Hue;
 }
 
 export interface Folder extends FolderPayload {
@@ -50,6 +53,21 @@ export interface SavedMeta {
   updatedAt: number;
 }
 
+/** An earlier state of a note. */
+export interface NoteVersion {
+  savedAt: number;
+  title: string;
+  doc: JSONContent;
+  text: string;
+}
+
+export interface ExportFile {
+  path: string;
+  content?: string;
+  /** Id of an image in the vault to write instead of text. */
+  attachment?: string;
+}
+
 export interface ShortcutStatus {
   accelerator: string;
   registered: boolean;
@@ -65,16 +83,23 @@ export type NoteFilter =
   | { type: 'folder'; id: string }
   | { type: 'tag'; tag: string };
 
-export type SettingsTab = 'appearance' | 'capture' | 'security' | 'data' | 'about';
+export type SettingsTab = 'appearance' | 'capture' | 'security' | 'data' | 'keys' | 'about';
 
 export type View =
   | { kind: 'home' }
   | { kind: 'notes'; filter: NoteFilter }
+  | { kind: 'tasks' }
+  | { kind: 'calendar'; day?: string }
   | { kind: 'graph'; focusId?: string }
   | { kind: 'settings'; tab: SettingsTab };
 
 export type Theme = 'system' | 'light' | 'dark';
-export type Accent = 'iris' | 'ocean' | 'emerald' | 'sunset' | 'rose';
-export type GraphMode = 'network' | 'galaxy' | 'radial' | 'mindmap';
+/** The colour theme. Each has a light and a dark version. */
+export type Palette = 'marine' | 'bordeaux' | 'cobalt' | 'saffron' | 'mist';
+/** The typeface notes are written in. */
+export type Face = 'sans' | 'book' | 'mono';
+export type GraphMode = 'galaxy' | 'network' | 'clusters' | 'radial' | 'mindmap' | 'timeline';
+/** Minutes without input before the vault locks itself. */
+export type AutoLock = 'never' | '5' | '15' | '60';
 export type Density = 'comfortable' | 'compact';
 export type EditorWidth = 'narrow' | 'medium' | 'wide';

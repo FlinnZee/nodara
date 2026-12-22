@@ -7,6 +7,12 @@ const DAY_MS = 86_400_000;
 
 export const newId = (): string => crypto.randomUUID();
 
+/** What went wrong, in words. The native core rejects with plain strings. */
+export const messageOf = (failure: unknown): string => (failure instanceof Error ? failure.message : String(failure));
+
+/** Whether [[title]] can point at a note with this title: brackets end a link and a bar starts its label. */
+export const canLink = (title: string): boolean => !/[[\]|\n]/.test(title);
+
 export const emptyDoc = (): JSONContent => ({ type: 'doc', content: [{ type: 'paragraph' }] });
 
 export function docFromText(text: string): JSONContent {
@@ -36,10 +42,19 @@ export function plainText(doc: JSONContent): string {
   return out.join('').replace(/\n{2,}/g, '\n').trim();
 }
 
+/** Text as it reads aloud: [[Title]] and [[Title|label]] without their brackets. */
+export const readable = (text: string): string =>
+  text.replace(/\[\[(?:[^[\]\n|]*\|)?([^[\]\n]*)\]\]/g, '$1');
+
 /** One line of body text for lists. An untitled note already shows its first line as the title. */
 export function snippet(note: Pick<Note, 'title' | 'text'>, length = 140): string {
   const body = note.title.trim() ? note.text : note.text.split('\n').slice(1).join('\n');
-  return body.replace(/\n/g, ' ').slice(0, length);
+  const line = readable(body)
+    .replace(/\s*@\d{4}-\d{2}-\d{2}\b/g, '')
+    .replace(/\n/g, ' ');
+  if (line.length <= length) return line;
+  // End on a whole word; text without spaces is cut where the room ends.
+  return `${line.slice(0, length + 1).replace(/\s+\S*$/, '').slice(0, length)}...`;
 }
 
 export function wordCount(text: string): number {
@@ -56,11 +71,15 @@ export function extractLinks(text: string): string[] {
   return [...titles];
 }
 
+/** The start of a text, never ending in half an emoji. */
+export const firstCharacters = (text: string, count: number): string =>
+  Array.from(text.slice(0, count * 2)).slice(0, count).join('');
+
 export function displayTitle(note: Pick<Note, 'title' | 'text'>): string {
   const title = note.title.trim();
   if (title) return title;
   const firstLine = note.text.split('\n', 1)[0].trim();
-  return firstLine ? firstLine.slice(0, 80) : 'Untitled';
+  return firstCharacters(firstLine, 80) || 'Untitled';
 }
 
 /** Local calendar day as YYYY-MM-DD. */
@@ -68,6 +87,28 @@ export function dayKey(date: Date = new Date()): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/** The local day a number of days away from another, as YYYY-MM-DD. */
+export function addDays(day: string, days: number): string {
+  const [year, month, date] = day.split('-').map(Number);
+  return dayKey(new Date(year, month - 1, date + days));
+}
+
+export const dateOf = (day: string): Date => {
+  const [year, month, date] = day.split('-').map(Number);
+  return new Date(year, month - 1, date);
+};
+
+/** A due day in words: "Today", "Tomorrow", "Friday", "24 Dec". */
+export function dueLabel(day: string, today: string = dayKey()): string {
+  if (day === today) return 'Today';
+  if (day === addDays(today, 1)) return 'Tomorrow';
+  if (day === addDays(today, -1)) return 'Yesterday';
+  const date = dateOf(day);
+  if (day > today && day < addDays(today, 7)) return date.toLocaleDateString('en-GB', { weekday: 'long' });
+  const sameYear = day.slice(0, 4) === today.slice(0, 4);
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: sameYear ? undefined : 'numeric' });
 }
 
 export function longDate(date: Date = new Date()): string {

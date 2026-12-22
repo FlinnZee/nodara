@@ -14,6 +14,10 @@ pub enum Error {
     WrongRecoveryKey,
     #[error("This vault was created by a newer version of Nodara. Update the app to open it.")]
     NewerSchema,
+    #[error("That file is not a Nodara backup.")]
+    NotABackup,
+    #[error("That backup is damaged and cannot be opened. Try an earlier one.")]
+    DamagedBackup,
     #[error("{0}")]
     Invalid(String),
     #[error("Encryption failed.")]

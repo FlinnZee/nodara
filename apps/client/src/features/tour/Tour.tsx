@@ -1,235 +1,215 @@
-import { ArrowLeft, ArrowRight, Check, Inbox, ShieldCheck } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { GRAPH_LABEL } from '../../app/commands';
 import { useStore } from '../../app/store';
-import { hueClass, type Hue } from '../../lib/colour';
+import { Icon } from '../../components/Icon';
+import { Mark, MARK_PARTS } from '../../components/Mark';
+import { HUES } from '../../lib/colour';
+import { useReturnFocus } from '../../lib/focus';
+import { captureKeys, spaced } from '../../lib/shortcut';
+import type { GraphNode } from '../graph/data';
+import { GraphCanvas } from '../graph/GraphCanvas';
+import type { SceneMode } from '../graph/scene';
 
-function CaptureArt() {
-  return (
-    <div className="art art-capture">
-      <div className="keys">
-        <kbd>Ctrl</kbd>
-        <kbd>Alt</kbd>
-        <kbd>Space</kbd>
-      </div>
-      <div className="sheet">
-        <i />
-        <i />
-        <i />
-      </div>
-      <div className="tray">
-        <Inbox size={18} strokeWidth={1.6} />
-        Inbox
-        <b>1</b>
-      </div>
-    </div>
-  );
-}
+const DAY = 86_400_000;
+const VIEWS: SceneMode[] = ['galaxy', 'network', 'clusters', 'timeline'];
+const VIEW_MS = 3400;
 
-function WriteArt() {
-  return (
-    <div className="art art-write">
-      <div className="doc">
-        <b />
-        <i style={{ width: '82%' }} />
-        <i style={{ width: '64%' }} />
-        <span>
-          <em className="is-done">
-            <Check size={11} strokeWidth={3} />
-          </em>
-          <i style={{ width: '52%' }} />
-        </span>
-        <span>
-          <em />
-          <i style={{ width: '40%' }} />
-        </span>
-      </div>
-      <div className="switch">
-        <span>Rich text</span>
-        <span>Markdown</span>
-      </div>
-    </div>
-  );
-}
-
-const LINK_NODES: [number, number, number][] = [
-  [160, 100, 15],
-  [70, 50, 9],
-  [252, 46, 9],
-  [58, 150, 9],
-  [262, 152, 9],
-  [160, 22, 7],
+/** A small made-up map, so the tour looks the same in an empty vault. */
+const PAIRS: [number, number][] = [
+  [0, 1], [0, 2], [0, 3], [0, 4], [1, 5], [1, 6], [2, 7], [2, 8], [2, 9], [3, 10], [4, 11], [4, 12],
+  [7, 13], [10, 14], [11, 15], [5, 16], [8, 17], [12, 18], [6, 7], [14, 15],
 ];
+const NODES: GraphNode[] = Array.from({ length: 19 }, (_, index) => ({
+  id: `t${index}`,
+  title: '',
+  hue: HUES[index % 4],
+  group: ['Trips', 'Work', 'Reading', 'Home'][index % 4],
+  degree: PAIRS.filter((pair) => pair.includes(index)).length,
+  at: Date.UTC(2026, 0, 5 + ((index * 3) % 5)) + DAY / 2,
+}));
 
-function LinkArt() {
-  return (
-    <div className="art art-link">
-      <svg viewBox="0 0 320 200" aria-hidden="true">
-        {LINK_NODES.slice(1).map(([x, y], index) => (
-          <line key={index} x1="160" y1="100" x2={x} y2={y} pathLength="1" style={{ ['--i' as string]: index }} />
-        ))}
-        {LINK_NODES.map(([x, y, radius], index) => (
-          <circle key={index} cx={x} cy={y} r={radius} style={{ ['--i' as string]: index }} />
-        ))}
-      </svg>
-      <code>[[Note title]]</code>
-    </div>
-  );
-}
+/** Quick capture while Nodara itself is in front. */
+const KEYS_INSIDE = 'Ctrl+Shift+N';
 
-function MapArt() {
-  return (
-    <div className="art art-map">
-      <figure style={{ ['--i' as string]: 0 }}>
-        <svg viewBox="0 0 60 60" aria-hidden="true">
-          <ellipse cx="30" cy="30" rx="24" ry="9" />
-          <ellipse cx="30" cy="30" rx="24" ry="9" transform="rotate(60 30 30)" />
-          <ellipse cx="30" cy="30" rx="24" ry="9" transform="rotate(120 30 30)" />
-          <circle cx="30" cy="30" r="5" />
-        </svg>
-        <figcaption>Galaxy</figcaption>
-      </figure>
-      <figure style={{ ['--i' as string]: 1 }}>
-        <svg viewBox="0 0 60 60" aria-hidden="true">
-          <path d="M12 16L32 26L48 12M32 26L22 46L46 44L32 26" />
-          <circle cx="12" cy="16" r="4" />
-          <circle cx="48" cy="12" r="4" />
-          <circle cx="32" cy="26" r="5" />
-          <circle cx="22" cy="46" r="4" />
-          <circle cx="46" cy="44" r="4" />
-        </svg>
-        <figcaption>Network</figcaption>
-      </figure>
-      <figure style={{ ['--i' as string]: 2 }}>
-        <svg viewBox="0 0 60 60" aria-hidden="true">
-          <circle className="ring" cx="30" cy="30" r="13" />
-          <circle className="ring" cx="30" cy="30" r="24" />
-          <circle cx="30" cy="30" r="5" />
-          <circle cx="43" cy="30" r="3.5" />
-          <circle cx="23" cy="19" r="3.5" />
-          <circle cx="13" cy="47" r="3.5" />
-          <circle cx="50" cy="16" r="3.5" />
-        </svg>
-        <figcaption>Radial</figcaption>
-      </figure>
-      <figure style={{ ['--i' as string]: 3 }}>
-        <svg viewBox="0 0 60 60" aria-hidden="true">
-          <path d="M22 30C34 30 32 14 46 14M22 30H46M22 30C34 30 32 46 46 46" />
-          <rect x="6" y="24" width="18" height="12" rx="6" />
-          <circle cx="48" cy="14" r="4" />
-          <circle cx="48" cy="30" r="4" />
-          <circle cx="48" cy="46" r="4" />
-        </svg>
-        <figcaption>Mind map</figcaption>
-      </figure>
-    </div>
-  );
-}
-
-function LockArt() {
-  return (
-    <div className="art art-lock">
-      <div className="shield">
-        <span className="orbit" />
-        <ShieldCheck size={64} strokeWidth={1.3} />
-      </div>
-      <div className="facts">
-        <span>Argon2id</span>
-        <span>XChaCha20-Poly1305</span>
-        <span>This device only</span>
-      </div>
-    </div>
-  );
-}
-
-const SLIDES: { hue: Hue; title: string; body: string; art: ReactNode }[] = [
+const STEPS: { title: string; body: string | ((keys: string | null) => string) }[] = [
   {
-    hue: 'orange',
     title: 'Catch every thought',
-    body: 'Press the capture shortcut, Ctrl Alt Space unless you change it, in any Windows app. The note lands in your inbox to file later.',
-    art: <CaptureArt />,
+    body: (keys: string | null) =>
+      keys
+        ? `Press ${spaced(keys)} in any Windows app and type. The note lands in your inbox, ready to file when you have a minute.`
+        : `Press ${spaced(KEYS_INSIDE)} in Nodara and type. The note lands in your inbox. To do this from any Windows app, choose the keys in Settings.`,
   },
   {
-    hue: 'blue',
-    title: 'Write your way',
-    body: 'Rich text with headings, lists and checklists, or the same note as plain Markdown. Switch whenever you like.',
-    art: <WriteArt />,
-  },
-  {
-    hue: 'violet',
     title: 'Link ideas together',
-    body: 'Wrap a title in double square brackets to link two notes. Every note shows what it links to and what links back.',
-    art: <LinkArt />,
+    body: 'Type two square brackets to link another note. Each note shows what it links to and what links back to it.',
   },
   {
-    hue: 'cyan',
     title: 'See your universe',
-    body: 'The Graph draws your links four ways: a turning galaxy, a flat network, rings around one note, or a mind map. Press Ctrl G.',
-    art: <MapArt />,
+    body: 'The graph draws your links six ways: a turning galaxy, a network, clusters, rings, a mind map and a timeline.',
   },
   {
-    hue: 'green',
+    title: 'Get things done',
+    body: 'Any checklist item in any note shows up in Tasks. Give it a day with /due and it takes its place in the calendar.',
+  },
+  {
     title: 'Private by design',
-    body: 'Everything is encrypted on this device with your password. There is no account, and nothing is sent anywhere.',
-    art: <LockArt />,
+    body: 'Notes, images and earlier versions are encrypted on this computer with your password. A backup is one encrypted file.',
   },
 ];
+
+function MapScene() {
+  const [turn, setTurn] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setTurn((current) => current + 1), VIEW_MS);
+    return () => clearInterval(timer);
+  }, []);
+  const mode = VIEWS[turn % VIEWS.length];
+  return (
+    <>
+      <div className="tour-map">
+        <GraphCanvas nodes={NODES} edges={PAIRS} mode={mode} interactive={false} labels={false} label="An example map changing from one view to the next" />
+      </div>
+      <p>{GRAPH_LABEL[mode]}</p>
+    </>
+  );
+}
+
+function Scene({ step, keys }: { step: number; keys: string | null }) {
+  if (step === 0) {
+    return (
+      <div className="tour-scene">
+        <div className="tour-press">
+          {(keys ?? KEYS_INSIDE).split('+').map((key) => (
+            <kbd key={key}>{key}</kbd>
+          ))}
+        </div>
+        <div className="tour-piece" style={{ ['--i' as string]: 1 }}>
+          <p className="prose-line">Ask Mira about the ferry times before Friday</p>
+        </div>
+        <div className="tour-piece tour-tray" style={{ ['--i' as string]: 3 }}>
+          <Icon name="inbox" filled />
+          Inbox
+          <span className="nav-count">1</span>
+        </div>
+      </div>
+    );
+  }
+  if (step === 1) {
+    return (
+      <div className="tour-scene">
+        <div className="tour-piece">
+          <p className="prose-line">
+            The crossing takes nine hours. Pack light, see <u>[[Packing list]]</u>, and book the cabin from <u>[[Ferry times]]</u>.
+          </p>
+        </div>
+        <div className="tour-piece" style={{ ['--i' as string]: 2 }}>
+          <strong>Packing list</strong>
+          <p className="quiet">Linked from Two weeks north</p>
+        </div>
+        <div className="tour-piece" style={{ ['--i' as string]: 3 }}>
+          <strong>Ferry times</strong>
+          <p className="quiet">Linked from Two weeks north</p>
+        </div>
+      </div>
+    );
+  }
+  if (step === 2) return <MapScene />;
+  if (step === 3) {
+    return (
+      <div className="tour-scene">
+        {[
+          ['Book the cabin', 'Today'],
+          ['Renew the passport', 'Tomorrow'],
+          ['Return the library books', 'In a week'],
+        ].map(([task, day], index) => (
+          <div key={task} className="tour-piece tour-tray" style={{ ['--i' as string]: index }}>
+            <input type="checkbox" className="tick" tabIndex={-1} aria-label={task} defaultChecked={index === 0} />
+            {task}
+            <span className="spacer" />
+            <span className="task-due">{day}</span>
+          </div>
+        ))}
+      </div>
+    );
+  }
+  return <LockScene />;
+}
+
+/** The mark draws itself from the centre outward. */
+function LockScene() {
+  const [parts, setParts] = useState(1);
+  useEffect(() => {
+    if (parts >= MARK_PARTS) return;
+    const timer = setTimeout(() => setParts(parts + 1), 90);
+    return () => clearTimeout(timer);
+  }, [parts]);
+  return (
+    <div className="tour-scene">
+      <Mark size={230} parts={parts} />
+      <div className="tour-facts">
+        <span>Encrypted with XChaCha20-Poly1305</span>
+        <span>Your password becomes the key with Argon2id</span>
+      </div>
+    </div>
+  );
+}
 
 export function Tour() {
+  const [step, setStep] = useState(0);
+  useReturnFocus();
   const close = () => useStore.getState().setTourOpen(false);
-  const [index, setIndex] = useState(0);
-  const slide = SLIDES[index];
-  const last = index === SLIDES.length - 1;
+  const last = step === STEPS.length - 1;
+  // Which keys work depends on what other apps have taken, so the tour asks before it names any.
+  const [keys, setKeys] = useState<string | null>();
+  useEffect(() => void captureKeys().then(setKeys), []);
+  const scene = useMemo(() => keys !== undefined && <Scene key={step} step={step} keys={keys} />, [step, keys]);
+  const { title, body } = STEPS[step];
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') close();
-      if (event.key === 'ArrowRight') setIndex((current) => Math.min(SLIDES.length - 1, current + 1));
-      if (event.key === 'ArrowLeft') setIndex((current) => Math.max(0, current - 1));
+      else if (event.key === 'ArrowRight') setStep((current) => Math.min(current + 1, STEPS.length - 1));
+      else if (event.key === 'ArrowLeft') setStep((current) => Math.max(current - 1, 0));
+      else return;
+      event.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
   return (
-    <div className="overlay tour-overlay" role="dialog" aria-modal="true" aria-label="Welcome tour">
-      <div className={`dialog tour ${hueClass(slide.hue)}`}>
-        <div className="tour-art" key={`art-${index}`}>
-          {slide.art}
+    <div className="tour" role="dialog" aria-modal="true" aria-label="Welcome tour">
+      <div className="tour-card">
+        <div className="tour-art" aria-hidden="true">
+          {scene}
         </div>
-        <div className="tour-body" key={`body-${index}`}>
-          <p className="tour-step num">
-            {index + 1} of {SLIDES.length}
-          </p>
-          <h2>{slide.title}</h2>
-          <p>{slide.body}</p>
-        </div>
-        <div className="tour-foot">
-          <div className="tour-dots">
-            {SLIDES.map((item, position) => (
-              <button
-                key={item.title}
-                type="button"
-                aria-label={`Slide ${position + 1}: ${item.title}`}
-                aria-current={position === index ? 'step' : undefined}
-                onClick={() => setIndex(position)}
-              />
+        <div className="tour-text">
+          <div className="tour-dots" role="group" aria-label={`Step ${step + 1} of ${STEPS.length}`}>
+            {STEPS.map((item, index) => (
+              <button key={item.title} type="button" aria-label={item.title} aria-current={index === step ? 'step' : undefined} onClick={() => setStep(index)} />
             ))}
           </div>
-          {!last && (
-            <button type="button" className="btn-text" onClick={close}>
-              Skip
+          <div aria-live="polite">
+            <div key={step} className="tour-step">
+              <h1>{title}</h1>
+              {keys !== undefined && <p className="lead">{typeof body === 'string' ? body : body(keys)}</p>}
+            </div>
+          </div>
+          <div className="tour-foot">
+            {step > 0 && (
+              <button type="button" className="btn is-large" onClick={() => setStep(step - 1)}>
+                Back
+              </button>
+            )}
+            <button type="button" className="btn btn-primary is-large" autoFocus onClick={() => (last ? close() : setStep(step + 1))}>
+              {last ? 'Start writing' : 'Next'}
             </button>
-          )}
-          {index > 0 && (
-            <button type="button" className="btn" onClick={() => setIndex(index - 1)}>
-              <ArrowLeft size={16} strokeWidth={1.6} />
-              Back
-            </button>
-          )}
-          <button type="button" className="btn btn-primary" autoFocus onClick={() => (last ? close() : setIndex(index + 1))}>
-            {last ? 'Start writing' : 'Next'}
-            {!last && <ArrowRight size={16} strokeWidth={1.6} />}
-          </button>
+            {!last && (
+              <button type="button" className="text-btn" onClick={close}>
+                Skip
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

@@ -45,6 +45,7 @@ describe('text', () => {
   it('falls back to the first line for an untitled note', () => {
     expect(displayTitle({ title: ' ', text: 'Check the maps\nmore' })).toBe('Check the maps');
     expect(displayTitle({ title: '', text: '' })).toBe('Untitled');
+    expect(displayTitle({ title: '', text: `${'a'.repeat(79)}🌍 and on` })).toBe(`${'a'.repeat(79)}🌍`);
   });
 
   it('describes recency in words', () => {
@@ -121,6 +122,9 @@ describe('markdown', () => {
     expect(safeFileName('Chapter 3: The "Weighing" House?')).toBe('Chapter 3 The Weighing House');
     expect(safeFileName('CON')).toBe('CON note');
     expect(safeFileName('  ...  ')).toBe('Untitled');
+    expect(safeFileName(`${'a'.repeat(95)}. more`)).toBe('a'.repeat(95));
+    expect(safeFileName('Tab\u0085and\ud83d half')).toBe('Tab and half');
+    expect(safeFileName('🌍'.repeat(100))).toBe('🌍'.repeat(96));
   });
 });
 
